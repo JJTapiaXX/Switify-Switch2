@@ -46,3 +46,11 @@ Thumbs.db
 .vscode/
 *.user
 *.suo
+
+# Switch 2 local data and build products
+credentials*.json*
+/switch2/out/
+/switch2/deps/
+/switch2/*.exe
+/switch2/*.obj
+/switch2/ninja.exe

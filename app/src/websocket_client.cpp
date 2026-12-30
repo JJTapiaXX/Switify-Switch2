@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "X509Bundle.h"
+extern mbedtls_x509_crt* switifyRoots();
 
 namespace {
 constexpr size_t READ_CHUNK = 4096;
@@ -84,15 +85,8 @@ bool WebSocketClient::connect(const std::string& host, uint16_t port,
     tls.reset();
     return false;
   }
-  // Same certificate policy as bell::TLSSocket: verify against the bundled
-  // roots when the bundle is present, otherwise behave like the rest of the
-  // Switch transport (libcurl runs with peer verification disabled).
-  if (bell::X509Bundle::shouldVerify()) {
-    bell::X509Bundle::attach(&tls->conf);
-    mbedtls_ssl_conf_authmode(&tls->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
-  } else {
-    mbedtls_ssl_conf_authmode(&tls->conf, MBEDTLS_SSL_VERIFY_NONE);
-  }
+  mbedtls_ssl_conf_ca_chain(&tls->conf,switifyRoots(),nullptr);
+  mbedtls_ssl_conf_authmode(&tls->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
   mbedtls_ssl_conf_rng(&tls->conf, mbedtls_ctr_drbg_random, &tls->drbg);
   mbedtls_ssl_conf_read_timeout(&tls->conf, HANDSHAKE_TIMEOUT_MS);
   ret = mbedtls_ssl_setup(&tls->ssl, &tls->conf);

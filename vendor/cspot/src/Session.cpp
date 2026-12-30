@@ -101,7 +101,8 @@ void Session::connectWithRandomAp() {
   throw std::runtime_error("Can't connect to Spotify servers: " + lastError);
 }
 
-std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob) {
+std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob,
+                                           std::string* canonicalName) {
   // save auth blob for reconnection purposes
   authBlob = blob;
   // prepare authentication request proto
@@ -114,9 +115,18 @@ std::vector<uint8_t> Session::authenticate(std::shared_ptr<LoginBlob> blob) {
   auto packet = this->shanConn->recvPacket();
   switch (packet.command) {
     case AUTH_SUCCESSFUL_COMMAND: {
-      APWelcome welcome;
+      APWelcome welcome = APWelcome_init_zero;
+      if (packet.data.empty()) return {};
+      auto input = pb_istream_from_buffer(packet.data.data(),packet.data.size());
+      if (!pb_decode(&input, APWelcome_fields, &welcome) ||
+          !welcome.canonical_username[0] || !welcome.reusable_auth_credentials.size ||
+          welcome.reusable_auth_credentials_type !=
+              AuthenticationType_AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS) {
+        CSPOT_LOG(error, "Invalid or unsupported AP welcome");
+        return {};
+      }
+      if (canonicalName) *canonicalName = welcome.canonical_username;
       CSPOT_LOG(debug, "Authorization successful");
-      pbDecode(welcome, APWelcome_fields, packet.data);
       return std::vector<uint8_t>(welcome.reusable_auth_credentials.bytes,
                                   welcome.reusable_auth_credentials.bytes +
                                       welcome.reusable_auth_credentials.size);

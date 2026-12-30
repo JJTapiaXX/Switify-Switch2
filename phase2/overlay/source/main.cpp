@@ -1,3 +1,5 @@
+#include <kaihen.h>
+#include <module_funcs.hpp>
 // SPDX-License-Identifier: GPL-2.0-only
 
 #define TESLA_INIT_IMPL
@@ -22,12 +24,9 @@ namespace {
 #ifdef SWITIFY_LIGHTWEIGHT_OVERLAY
 constexpr const char* OverlayVersion = "v0.5.0-lite1";
 #else
-constexpr const char* OverlayVersion = "v0.6.0";
+constexpr const char* OverlayVersion = "v0.6.0 S2-a2";
 #endif
 
-constexpr uint64_t SwitifyProgramId = UINT64_C(0x4200000000535754);
-constexpr const char* ReadyPath =
-    "sdmc:/config/Switify/background-ready.log";
 constexpr const char* ArtworkUrlPath =
     "sdmc:/config/Switify/current-artwork-url";
 constexpr auto RefreshInterval = std::chrono::milliseconds(500);
@@ -68,24 +67,6 @@ void claimExclusiveInput(bool force = false) {
   nextInputClaim = now + InputClaimInterval;
 }
 
-std::string readLastLine(const char* path, const char* unavailable) {
-  FILE* file = std::fopen(path, "r");
-  if (!file) return unavailable;
-
-  char line[96] = {};
-  char last[96] = {};
-  while (std::fgets(line, sizeof(line), file)) {
-    std::snprintf(last, sizeof(last), "%s", line);
-  }
-  std::fclose(file);
-
-  std::string value = last[0] ? last : "Empty";
-  while (!value.empty() &&
-         (value.back() == '\n' || value.back() == '\r'))
-    value.pop_back();
-  return value;
-}
-
 std::string readTextFile(const char* path, size_t maximum = 1024) {
   FILE* file = std::fopen(path, "rb");
   if (!file) return {};
@@ -124,19 +105,17 @@ std::string boundedText(const char* value, size_t capacity,
 }
 
 bool processIsRunning(uint64_t* pidOut = nullptr) {
-  uint64_t pid = 0;
-  const Result result = pmdmntGetProcessId(&pid, SwitifyProgramId);
-  if (R_FAILED(result) || pid == 0) return false;
-  if (pidOut) *pidOut = pid;
+  Service ro{}, hen{};
+  HenPluginName name{"Switify"};
+  HenPluginProcess process{};
+  if (R_FAILED(kaihenGetRoSession(&ro)) ||
+      R_FAILED(kaihenOpenHomebrewSession(&ro,&hen))) return false;
+  Result rc=henGetPluginProcess(&hen,&name,&process);
+  serviceClose(&hen);
+  if (R_FAILED(rc) || (process.state!=HenPluginState_Running &&
+                       process.state!=HenPluginState_Unknown)) return false;
+  if (pidOut) *pidOut=process.process_id ? process.process_id : UINT64_MAX;
   return true;
-}
-
-bool internalIpcIsReady(uint64_t pid) {
-  unsigned long long markerPid = 0;
-  unsigned result = UINT32_MAX;
-  const int parsed = std::sscanf(readyText.c_str(), "pass-v043 %llX 0x%X",
-                                 &markerPid, &result);
-  return parsed == 2 && markerPid == pid && result == 0;
 }
 
 void disconnectIpc() {
@@ -151,16 +130,16 @@ std::string engineStateText(const SwitifyIpcStatus& status) {
     case SwitifyServiceState_Booting:
       return "Starting Spotify engine";
     case SwitifyServiceState_WaitingForCredentials:
-      return "Sign in with the Switify app first";
+      return "Pair using Spotify on your phone";
     case SwitifyServiceState_Pairing:
-      return "Waiting for Spotify Connect";
+      return "Select Switify in Spotify on your phone";
     case SwitifyServiceState_Connecting:
       return "Connecting to Spotify";
     case SwitifyServiceState_Ready:
       return (status.flags & SwitifyStatusFlag_Connected) ? "Online"
                                                          : "Ready";
     case SwitifyServiceState_Error:
-      return "Spotify engine error";
+      return boundedText(status.album, sizeof(status.album), "Spotify engine error");
     case SwitifyServiceState_Stopping:
       return "Stopping";
     default:
@@ -196,8 +175,8 @@ void refreshServiceState(bool updateFeedback = true) {
 
   if (connectedPid != 0 && connectedPid != pid) disconnectIpc();
   runningPid = pid;
-  readyText = readLastLine(ReadyPath, "Waiting for readiness check");
-  if (!internalIpcIsReady(pid)) {
+  readyText = "Waiting for kaiHEN";
+  if (!ult::module::serviceExists("Switify")) {
     disconnectIpc();
     connectionState = ConnectionState::Starting;
     serviceText = "Starting";
@@ -205,9 +184,7 @@ void refreshServiceState(bool updateFeedback = true) {
     return;
   }
 
-  // Atmosphere can defer GetService while a service is absent. The readiness
-  // marker contains this process's PID and is written only after an internal
-  // Ping succeeds, so this call cannot freeze the Ultrahand host.
+  // HEN publishes the service after the plugin signals readiness.
   if (!switifyIpcIsActive()) {
     const Result connectResult = switifyIpcInitialize();
     if (R_FAILED(connectResult)) {
@@ -246,7 +223,9 @@ void refreshServiceState(bool updateFeedback = true) {
   currentStatus = status;
   connectionState = ConnectionState::Connected;
   serviceText = engineStateText(status);
-  if (updateFeedback) feedbackText = "Background connection is healthy";
+  if (status.service_state == SwitifyServiceState_Error)
+    feedbackText = serviceText;
+  else if (updateFeedback) feedbackText = "Background connection is healthy";
 }
 
 void launchService() {
@@ -256,20 +235,9 @@ void launchService() {
     return;
   }
 
-  std::remove(ReadyPath);
-  Result result = pmshellInitialize();
-  if (R_FAILED(result)) {
-    serviceText = "Launch failed";
-    feedbackText = "pm:shell " + resultText(result);
-    return;
-  }
-
-  NcmProgramLocation location{};
-  location.program_id = SwitifyProgramId;
-  location.storageID = NcmStorageId_None;
+  Result result = ult::module::start("Switify") ? 0 : MAKERESULT(421, 11);
   uint64_t pid = 0;
-  result = pmshellLaunchProgram(0, &location, &pid);
-  pmshellExit();
+  if (R_SUCCEEDED(result) && !processIsRunning(&pid)) result=MAKERESULT(421,13);
   if (R_FAILED(result) || pid == 0) {
     serviceText = "Launch failed";
     feedbackText = resultText(result);
@@ -297,13 +265,7 @@ void beginAutomaticStartup() {
 
 bool terminateServiceForAutomaticRecovery() {
   disconnectIpc();
-  Result result = pmshellInitialize();
-  if (R_FAILED(result)) {
-    feedbackText = "Automatic recovery: pm:shell " + resultText(result);
-    return false;
-  }
-  result = pmshellTerminateProgram(SwitifyProgramId);
-  pmshellExit();
+  Result result = ult::module::stop("Switify") ? 0 : MAKERESULT(421, 12);
   if (R_FAILED(result)) {
     feedbackText = "Automatic recovery stop failed: " + resultText(result);
     return false;
@@ -404,14 +366,7 @@ void stopService() {
     return;
   }
 
-  Result result = pmshellInitialize();
-  if (R_FAILED(result)) {
-    serviceText = "Stop failed";
-    feedbackText = "pm:shell " + resultText(result);
-    return;
-  }
-  result = pmshellTerminateProgram(SwitifyProgramId);
-  pmshellExit();
+  Result result = ult::module::stop("Switify") ? 0 : MAKERESULT(421, 12);
   if (R_FAILED(result)) {
     serviceText = "Stop failed";
     feedbackText = resultText(result);
@@ -601,7 +556,7 @@ class PlayerElement final : public tsl::elm::Element {
     const bool hasTrack = currentStatus.flags & SwitifyStatusFlag_HasTrack;
     const std::string title = clipped(
         hasTrack ? boundedText(currentStatus.title, sizeof(currentStatus.title))
-                 : "Choose something to play",
+                 : (currentStatus.service_state == SwitifyServiceState_Error ? "Connection error" : "Choose something to play"),
         31);
     const std::string artist = clipped(
         hasTrack ? boundedText(currentStatus.artist,
@@ -1205,7 +1160,7 @@ class ServiceGui final : public tsl::Gui {
     list->addItem(new tsl::elm::ListItem(
         "Normal 160 kbps / High 320 kbps", "Restart to apply"));
     list->addItem(new tsl::elm::CategoryHeader(
-        "Sign in once with the standalone Switify app"));
+        "Select Switify in Spotify on your phone"));
     frame->setContent(list);
     sync();
     nextRefresh = std::chrono::steady_clock::now() + RefreshInterval;
@@ -1354,7 +1309,7 @@ class SwitifyOverlay final : public tsl::Overlay {
   }
 
   void onHide() override {
-    // The playback engine is a separate Atmosphere process and continues
+    // The playback engine is a separate kaiHEN plugin and continues
     // normally. Release every overlay-owned worker, BSD session, and IPC
     // handle before Ultrahand returns to the game or HOME menu.
     switify::artwork::shutdown();

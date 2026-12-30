@@ -22,6 +22,7 @@
 #include "CSpotContext.h"
 #include "HTTPClient.h"
 #include "LoginBlob.h"
+#include "s2_pairing.hpp"
 #include "MDNSService.h"
 #include "MercurySession.h"
 #include "NanoPBHelper.h"
@@ -60,15 +61,13 @@ class NullAudioSink : public AudioSink {
 namespace {
 constexpr const char* CONFIG_DIR = "/config/Switify";
 constexpr const char* CREDENTIALS_FILE =
-    "/config/Switify/credentials.json";
-constexpr const char* CREDENTIALS_FILE_POC =
-    "/config/switify-poc/credentials.json";
+    switify_s2::credentialsPath;
 constexpr const char* NO_MIGRATION_FILE =
     "/config/Switify/do-not-import-poc-credentials";
 constexpr const char* PLAYBACK_SESSION_FILE =
     "/config/Switify/playback-session.json";
 constexpr int ZEROCONF_PORT = 7864;
-constexpr const char* DEVICE_NAME = "Switify";
+constexpr const char* DEVICE_NAME = switify_s2::deviceName;
 constexpr const char* WEB_CLIENT_ID =
     "65b708073fc0480ea92a077233ca87bd";
 constexpr const char* ANDROID_CLIENT_ID =
@@ -984,7 +983,7 @@ WebResponse webRequest(const std::string& url, const std::string& method,
                        const std::vector<uint8_t>& requestBody,
                        const WebHeaders& requestHeaders,
                        const std::atomic_bool* keepRunning) {
-#ifdef __SWITCH__
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
   static std::once_flag curlInit;
   static CURLcode curlInitResult = CURLE_FAILED_INIT;
   std::call_once(curlInit, [] { curlInitResult = curl_global_init(CURL_GLOBAL_DEFAULT); });
@@ -1048,8 +1047,9 @@ WebResponse webRequest(const std::string& url, const std::string& method,
   curl_easy_setopt(curl, CURLOPT_FORBID_REUSE, 1L);
   // Bell's current Switch TLS path also operates without a CA bundle. Keep
   // transport behavior equivalent until Switify ships its own root bundle.
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+  curl_easy_setopt(curl, CURLOPT_CAINFO, "sdmc:/config/Switify/ounce-ca.pem");
   if (!requestBody.empty()) {
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS,
                      reinterpret_cast<const char*>(requestBody.data()));
@@ -1075,8 +1075,15 @@ WebResponse webRequest(const std::string& url, const std::string& method,
   }
   return response;
 #else
-  (void)keepRunning;
+  if (keepRunning && !keepRunning->load()) throw std::runtime_error("Stopped");
   bell::HTTPClient::Headers headers = requestHeaders;
+  // Use the same verified mbedTLS transport as the AP resolver on Switch 2.
+  headers.emplace_back("Connection", "close");
+  headers.emplace_back("Accept-Encoding", "identity");
+  if (requestBody.empty() && method != "GET" && method != "HEAD" &&
+      std::none_of(headers.begin(),headers.end(),[](const auto& h) {
+        return h.first=="Content-Length" || h.first=="content-length";
+      })) headers.emplace_back("Content-Length","0");
   auto raw = std::make_unique<bell::HTTPClient::Response>();
   raw->connect(url);
   raw->rawRequest(url, method, requestBody, headers);
@@ -1734,6 +1741,17 @@ void SpotifyEngine::launchWorker(std::function<void()> work) {
 
 // ---- Token and Web API ---------------------------------------------------
 
+static std::string tokenFailure(const char* stage,const std::exception& error) {
+  std::string_view e(error.what());
+  std::string reason="transport error";
+  if (e.starts_with("TLS ") || e.starts_with("TCP/DNS ")) reason=e.substr(0,27);
+  else if(e=="Response too large") reason="headers too large";
+  else if(e.starts_with("Connection closed")) reason="connection closed";
+  else if(e.starts_with("Cannot parse")) reason="bad HTTP reply";
+  else if(e=="CA bundle invalid") reason="CA invalid";
+  return std::string(stage)+" "+reason;
+}
+
 std::string SpotifyEngine::spotifyClientToken() {
   auto context = ctx;
   if (!context || !running) return "";
@@ -1775,6 +1793,7 @@ std::string SpotifyEngine::spotifyClientToken() {
         response.header("transfer-encoding").c_str());
     const auto& body = response.body;
     if (response.statusCode != 200) {
+      partnerFailure="Client HTTP "+std::to_string(response.statusCode);
       nxlog::pushf("Client token request failed (HTTP %d)",
                    response.statusCode);
       return "";
@@ -1786,6 +1805,7 @@ std::string SpotifyEngine::spotifyClientToken() {
     if (!findProtoVarint(body, 1, responseType) || responseType != 1 ||
         !findProtoBytes(body, 2, granted) ||
         !findProtoBytes(granted, 1, tokenBytes) || tokenBytes.empty()) {
+      partnerFailure="Client reply "+std::to_string(responseType);
       nxlog::pushf(
           "Client token response unsupported (type=%d, bytes=%d)",
                    static_cast<int>(responseType),
@@ -1802,6 +1822,7 @@ std::string SpotifyEngine::spotifyClientToken() {
     nxlog::push("Spotify client token acquired");
     return cachedClientToken;
   } catch (const std::exception& error) {
+    partnerFailure=tokenFailure("Client",error);
     nxlog::pushf("Client token request failed: %s", error.what());
     cachedClientToken.clear();
     clientTokenExpiresAt = 0;
@@ -1815,6 +1836,10 @@ std::string SpotifyEngine::login5AccessToken() {
   const long long now = context->timeProvider->getSyncedTimestamp();
   if (!cachedLogin5Token.empty() && now < login5TokenExpiresAt)
     return cachedLogin5Token;
+  if (login5Rejected) {
+    partnerFailure="Login5 1: session rejected";
+    return "";
+  }
   if (now < login5RetryAfter) return "";
 
   try {
@@ -1824,6 +1849,7 @@ std::string SpotifyEngine::login5AccessToken() {
       return "";
     }
     if (context->config.username.empty() || context->config.authData.empty()) {
+      partnerFailure="Login5 missing credential";
       nxlog::push("Login5 skipped: stored Spotify credential unavailable");
       login5RetryAfter = now + 5000;
       return "";
@@ -1848,6 +1874,7 @@ std::string SpotifyEngine::login5AccessToken() {
     auto response = webRequest(url, "POST", request, headers, &running);
     auto& body = response.body;
     if (response.statusCode != 200 || body.empty()) {
+      partnerFailure="Login5 HTTP "+std::to_string(response.statusCode);
       nxlog::pushf("Login5 request failed (HTTP %d, bytes=%d)",
                    response.statusCode, static_cast<int>(body.size()));
       login5RetryAfter = now + 5000;
@@ -1863,6 +1890,9 @@ std::string SpotifyEngine::login5AccessToken() {
           loginResponse.which_response == LoginResponse_error_tag
               ? static_cast<int>(loginResponse.response.error)
               : -1;
+      login5Rejected = errorCode == LoginError_INVALID_CREDENTIALS;
+      partnerFailure = login5Rejected ? "Login5 1: session rejected" :
+          "Login5 rejected "+std::to_string(errorCode);
       nxlog::pushf("Login5 rejected stored credential (code=%d)", errorCode);
       pb_release(LoginResponse_fields, &loginResponse);
       login5RetryAfter = now + 5000;
@@ -1879,6 +1909,7 @@ std::string SpotifyEngine::login5AccessToken() {
     nxlog::push("Login5 Web API token acquired");
     return cachedLogin5Token;
   } catch (const std::exception& error) {
+    partnerFailure=tokenFailure("Login5",error);
     nxlog::pushf("Login5 token request failed: %s", error.what());
     cachedLogin5Token.clear();
     login5TokenExpiresAt = 0;
@@ -1905,10 +1936,10 @@ std::string SpotifyEngine::partnerRequest(
       // but the network data request itself must not hold the token mutex.
       std::lock_guard<std::mutex> lock(tokenMutex);
       accessToken = login5AccessToken();
+      if (accessToken.empty()) throw std::runtime_error(partnerFailure);
       clientToken = spotifyClientToken();
+      if (clientToken.empty()) throw std::runtime_error(partnerFailure);
     }
-    if (accessToken.empty() || clientToken.empty())
-      throw std::runtime_error("Spotify partner session unavailable");
 
     std::string requestVariables = variablesJson;
     if (operation == "queryHomeSection") {
@@ -1995,10 +2026,10 @@ std::string SpotifyEngine::connectRequest(const std::string& url) {
     {
       std::lock_guard<std::mutex> lock(tokenMutex);
       accessToken = login5AccessToken();
+      if (accessToken.empty()) throw std::runtime_error(partnerFailure);
       clientToken = spotifyClientToken();
+      if (clientToken.empty()) throw std::runtime_error(partnerFailure);
     }
-    if (accessToken.empty() || clientToken.empty())
-      throw std::runtime_error("Spotify partner session unavailable");
     const WebHeaders headers = {
         {"Authorization", "Bearer " + accessToken},
         {"Client-Token", clientToken},
@@ -3643,8 +3674,8 @@ void SpotifyEngine::run() {
   loginBlob = std::make_shared<cspot::LoginBlob>(DEVICE_NAME);
 
   std::string cached = readFile(CREDENTIALS_FILE);
-  if (cached.empty() && readFile(NO_MIGRATION_FILE).empty())
-    cached = readFile(CREDENTIALS_FILE_POC);
+  // Legacy sessions were issued before getInfo advertised our Login5 ID.
+  nxlog::push(cached.empty() ? "S2 pairing: waiting for phone" : "S2 pairing: loading scoped session");
   if (!cached.empty()) {
     try {
       loginBlob->loadJson(cached);
@@ -3662,7 +3693,11 @@ void SpotifyEngine::run() {
     }
 
     zeroconfServer = std::make_unique<ZeroconfHttpServer>(
-        ZEROCONF_PORT, [this]() { return loginBlob->buildZeroconfInfo(); },
+        ZEROCONF_PORT, [this]() {
+          auto info = switify_s2::pairingInfo(loginBlob->buildZeroconfInfo(), WEB_CLIENT_ID);
+          nxlog::push("S2 pairing: served getInfo 2.9 with clientID");
+          return info;
+        },
         [this](std::map<std::string, std::string> query) {
           try {
             loginBlob->loadZeroconfQuery(query);
@@ -3682,7 +3717,7 @@ void SpotifyEngine::run() {
         ZEROCONF_PORT,
         {{"VERSION", "1.0"}, {"CPath", "/spotify_info"}, {"Stack", "SP"}});
     setState(State::WaitingForPhone,
-             "Open Spotify on a phone on this Wi-Fi and select Switify once");
+             "Select Switify S2 in Spotify on this Wi-Fi");
   }
 
   loggedInSemaphore->wait();
@@ -3690,6 +3725,7 @@ void SpotifyEngine::run() {
 
   while (running) {
   setState(State::Connecting, "Connecting securely to Spotify...");
+  const char* stage="Session setup";
   try {
     ctx = cspot::Context::createFromBlob(loginBlob);
     ctx->config.clientId = WEB_CLIENT_ID;
@@ -3704,10 +3740,23 @@ void SpotifyEngine::run() {
                    highQuality ? "High" : "Normal",
                    highQuality ? 320 : 160);
     }
+    stage="Spotify AP";
     ctx->session->connectWithRandomAp();
-    ctx->config.authData = ctx->session->authenticate(loginBlob);
-    if (ctx->config.authData.empty()) {
+    stage="Login";
+    std::string canonicalName;
+    auto reusable = ctx->session->authenticate(loginBlob, &canonicalName);
+    if (reusable.empty() || canonicalName.empty()) {
       throw std::runtime_error("Spotify authentication failed");
+    }
+    // Login5 and the saved session must use the identity from the same AP reply.
+    nxlog::push(canonicalName == ctx->config.username ?
+        "S2 AP identity unchanged" : "S2 AP identity normalized");
+    {
+      std::lock_guard<std::mutex> lock(tokenMutex);
+      ctx->config.username = std::move(canonicalName);
+      ctx->config.authData = std::move(reusable);
+      login5Rejected = false;
+      login5RetryAfter = 0;
     }
     ctx->config.accessTokenProvider =
         [this]() { return userToken("streaming"); };
@@ -3715,11 +3764,12 @@ void SpotifyEngine::run() {
       std::ofstream file(CREDENTIALS_FILE);
       file << ctx->getCredentialsJson();
     }
-    std::remove(NO_MIGRATION_FILE);
+    // Leave the legacy installation's migration marker unchanged.
 
     // Switify owns its queue locally. Do not start cspot's legacy SPIRC
     // receiver subscription; current Spotify APs repeatedly close that
     // deprecated channel and invalidate concurrent keymaster requests.
+    stage="Player setup";
     handler = std::make_shared<cspot::SpircHandler>(ctx, false);
     {
       std::lock_guard<std::mutex> lock(dataMutex);
@@ -3728,6 +3778,7 @@ void SpotifyEngine::run() {
     ctx->session->startTask();
 
 #ifdef __SWITCH__
+    stage="Audio setup";
     auto sink = std::make_unique<NXAudioSink>();
     if (!sink->ok())
       throw std::runtime_error("Nintendo Switch audio output is unavailable");
@@ -3853,6 +3904,7 @@ void SpotifyEngine::run() {
       notifyUpdate();
     });
 
+    stage="Session";
     setState(State::Ready, "Connected");
     restorePlaybackSession();
     startConnectDealer();
@@ -3865,9 +3917,20 @@ void SpotifyEngine::run() {
       }
     }
   } catch (const std::exception& error) {
-    if (running)
-      setState(State::Error,
-               std::string("Spotify engine error: ") + error.what());
+    if (running) {
+      std::string reason=error.what();
+      if (reason.starts_with("Can't connect to Spotify servers: ")) reason.erase(0,34);
+      if (reason.starts_with("Spotify authentication failed")) reason="Authentication failed";
+      if (reason.starts_with("Spotify AP resolver returned ")) reason.erase(0,29);
+      // Only expose known diagnostics, never raw server replies or account data.
+      if (!(reason.starts_with("TLS ") || reason.starts_with("TCP/DNS ") ||
+            reason=="Authentication failed" || reason=="CA bundle invalid" ||
+            reason=="invalid JSON" || reason=="no endpoints" ||
+            reason.find("timed out")!=std::string::npos)) reason="Connection failed";
+      else if (reason.find("timed out")!=std::string::npos) reason="Timeout";
+      nxlog::pushf("S2 failure: %s / %s",stage,reason.c_str());
+      setState(State::Error,std::string(stage)+": "+reason);
+    }
   }
 
   stopConnectDealer();

@@ -22,7 +22,12 @@ void borrow(const uint8_t** pixels, int* width, int* height) {
 
 #include <curl/curl.h>
 #include <switch.h>
-#include <turbojpeg.h>
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#define STBI_MAX_DIMENSIONS 1024
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include "../../../vendor/borealis/library/include/borealis/extern/nanovg/stb_image.h"
 
 #include <algorithm>
 #include <atomic>
@@ -261,8 +266,9 @@ std::vector<uint8_t> download(const std::string& url) {
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &bytes);
   curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
   curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transferProgress);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+  curl_easy_setopt(curl, CURLOPT_CAINFO, "sdmc:/config/Switify/ounce-ca.pem");
   const CURLcode result = curl_easy_perform(curl);
   long status = 0;
   curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -280,63 +286,20 @@ uint8_t* decodeJpeg(const std::vector<uint8_t>& bytes, int targetSize,
   *height = 0;
   if (!supportedJpeg(bytes)) return nullptr;
 
-  tjhandle decoder = tjInitDecompress();
-  if (!decoder) return nullptr;
-  int sourceWidth = 0;
-  int sourceHeight = 0;
-  int subsampling = 0;
-  int colorspace = 0;
-  if (tjDecompressHeader3(decoder, bytes.data(), bytes.size(), &sourceWidth,
-                          &sourceHeight, &subsampling, &colorspace) != 0) {
-    tjDestroy(decoder);
-    return nullptr;
+  int w=0,h=0,n=0;
+  if (targetSize < 1 || !stbi_info_from_memory(bytes.data(),bytes.size(),&w,&h,&n)
+      || w<1 || h<1 || w>1024 || h>1024) return nullptr;
+  auto* pixels=stbi_load_from_memory(bytes.data(),bytes.size(),&w,&h,&n,4);
+  if (!pixels) return nullptr;
+  const int extent=std::max({w,h,targetSize});
+  *width=std::max(1,w*targetSize/extent);
+  *height=std::max(1,h*targetSize/extent);
+  // Shrinking in place is safe because the source never precedes the destination.
+  for(int y=0;y<*height;y++) for(int x=0;x<*width;x++){
+    int src=(y*h / *height)*w + x*w / *width;
+    int dst=y * *width+x;
+    if(src!=dst) std::memcpy(pixels+4*dst,pixels+4*src,4);
   }
-
-  int factorCount = 0;
-  const tjscalingfactor* factors = tjGetScalingFactors(&factorCount);
-  int outputWidth = sourceWidth;
-  int outputHeight = sourceHeight;
-  int bestPixels = 0;
-  int smallestPixels = sourceWidth * sourceHeight;
-  int smallestWidth = sourceWidth;
-  int smallestHeight = sourceHeight;
-  for (int index = 0; index < factorCount; ++index) {
-    const int scaledWidth = TJSCALED(sourceWidth, factors[index]);
-    const int scaledHeight = TJSCALED(sourceHeight, factors[index]);
-    const int pixels = scaledWidth * scaledHeight;
-    if (pixels < smallestPixels) {
-      smallestPixels = pixels;
-      smallestWidth = scaledWidth;
-      smallestHeight = scaledHeight;
-    }
-    if (scaledWidth > targetSize || scaledHeight > targetSize) continue;
-    if (pixels > bestPixels) {
-      bestPixels = pixels;
-      outputWidth = scaledWidth;
-      outputHeight = scaledHeight;
-    }
-  }
-  if (bestPixels == 0) {
-    outputWidth = smallestWidth;
-    outputHeight = smallestHeight;
-  }
-
-  const size_t outputBytes =
-      static_cast<size_t>(outputWidth) * outputHeight * 4;
-  auto* pixels = static_cast<uint8_t*>(std::malloc(outputBytes));
-  if (!pixels) {
-    tjDestroy(decoder);
-    return nullptr;
-  }
-  if (tjDecompress2(decoder, bytes.data(), bytes.size(), pixels, outputWidth,
-                    0, outputHeight, TJPF_RGBA, 0) != 0) {
-    std::free(pixels);
-    pixels = nullptr;
-  } else {
-    *width = outputWidth;
-    *height = outputHeight;
-  }
-  tjDestroy(decoder);
   return pixels;
 }
 
@@ -407,7 +370,7 @@ bool initialize() {
   mutexInit(&stateMutex);
   condvarInit(&stateChanged);
   running = true;
-  Result result = threadCreate(&workerThread, worker, nullptr, nullptr, 0x6000,
+  Result result = threadCreate(&workerThread, worker, nullptr, nullptr, 0x20000,
                                0x3B, -2);
   const bool created = R_SUCCEEDED(result);
   if (R_SUCCEEDED(result)) result = threadStart(&workerThread);

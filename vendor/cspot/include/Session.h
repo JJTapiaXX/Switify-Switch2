@@ -43,7 +43,8 @@ class Session {
   void connectWithRandomAp();
   void close();
   virtual bool triggerTimeout() = 0;
-  std::vector<uint8_t> authenticate(std::shared_ptr<LoginBlob> blob);
+  std::vector<uint8_t> authenticate(std::shared_ptr<LoginBlob> blob,
+                                    std::string* canonicalName = nullptr);
   // The device id is part of the authenticated AP identity and must match the
   // id later supplied to keymaster. A stale built-in id authenticates, but
   // makes scoped token requests fail with 403 "Invalid client".

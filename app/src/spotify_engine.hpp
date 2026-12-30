@@ -343,11 +343,13 @@ class SpotifyEngine {
   };
   std::unordered_map<std::string, CachedUserToken> userTokenCache;
   size_t preferredTokenClient = 0;
+  std::string partnerFailure = "Session pending"; // protected by tokenMutex
   std::string cachedClientToken;
   long long clientTokenExpiresAt = 0;
   std::string cachedLogin5Token;
   long long login5TokenExpiresAt = 0;
   long long login5RetryAfter = 0;
+  bool login5Rejected = false;
   std::atomic<long long> apiRetryAfter{0};
 
   std::shared_ptr<cspot::LoginBlob> loginBlob;

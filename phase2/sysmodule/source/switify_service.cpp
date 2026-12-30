@@ -1,3 +1,5 @@
+#include <kaihen/plugin.h>
+extern Handle pluginControl;
 #include "switify_service.hpp"
 
 #include "ipc_server.h"
@@ -9,7 +11,10 @@ namespace switify::phase2::switch_service {
 namespace {
 
 constexpr uint32_t ResultModule = 421;
-SwitifyIpcServer server{};
+PluginService server{};
+Handle stopEvent;
+static_assert(KAIHEN_PLUGIN_MESSAGE_SIZE == SWITIFY_IPC_RESPONSE_MAX_DATA_SIZE);
+static_assert(sizeof(SwitifyIpcBrowseRequest) <= KAIHEN_PLUGIN_MESSAGE_SIZE);
 ServiceCore* serviceCore = nullptr;
 
 uint64_t monotonicMs() {
@@ -100,21 +105,26 @@ Result handle(void*, const SwitifyIpcServerRequest* request, uint8_t* output,
 
 }  // namespace
 
+static Result dispatch(u32 cmd,const void* in,size_t size,void* out,size_t* written,void*) {
+  SwitifyIpcServerRequest req{};
+  req.command_id=cmd;
+  req.data=in;
+  req.data_size=size;
+  *written=0;
+  return handle(nullptr,&req,static_cast<u8*>(out),written);
+}
 Result initialize(ServiceCore& core) {
-  serviceCore = &core;
-  return switifyIpcServerInitialize(&server, SWITIFY_IPC_SERVICE_NAME, 4);
+  serviceCore=&core;
+  Result rc=pluginServiceStart(&server,pluginControl,dispatch,nullptr);
+  if (R_FAILED(rc)) return rc;
+  return pluginServiceAcceptExit(&server,&stopEvent);
 }
-
 Result exit() {
-  serviceCore = nullptr;
-  return switifyIpcServerExit(&server);
+  Result rc=pluginServiceStop(&server);
+  serviceCore=nullptr;
+  return rc;
 }
-
 void loop() {
-  while (true) {
-    const Result result = switifyIpcServerProcess(&server, handle, nullptr);
-    if (result == KERNELRESULT(Cancelled)) break;
-  }
+  while (svcWaitSynchronizationSingle(stopEvent,UINT64_MAX)==KERNELRESULT(Cancelled)) {}
 }
-
-}  // namespace switify::phase2::switch_service
+}

@@ -51,19 +51,17 @@ void HTTPClient::Response::rawRequest(const std::string& url,
     socketStream << method << " " << urlParser.path << " HTTP/1.1" << reqEnd;
     socketStream << "Host: " << urlParser.host << ":" << urlParser.port
                  << reqEnd;
-    bool hasConnectionHeader = false;
+    bool hasConnectionHeader = false, hasAccept = false;
     for (const auto& header : headers) {
       std::string headerName = header.first;
       std::transform(headerName.begin(), headerName.end(), headerName.begin(),
                      [](unsigned char c) { return std::tolower(c); });
-      if (headerName == "connection") {
-        hasConnectionHeader = true;
-        break;
-      }
+      if (headerName == "connection") hasConnectionHeader = true;
+      if (headerName == "accept") hasAccept = true;
     }
     if (!hasConnectionHeader)
       socketStream << "Connection: keep-alive" << reqEnd;
-    socketStream << "Accept: */*" << reqEnd;
+    if (!hasAccept) socketStream << "Accept: */*" << reqEnd;
 
     // Write content
     if (content.size() > 0) {
@@ -229,7 +227,8 @@ void HTTPClient::Response::readRawBody() {
   if (bodyRead) return;
   bodyRead = true;
 
-  if (hasContentSize && contentSize > 0) {
+  if (hasContentSize && !isChunked) {
+    if (!contentSize) return;
     rawBody = std::vector<uint8_t>(contentSize);
     socketStream.read((char*)rawBody.data(), contentSize);
     if (static_cast<size_t>(socketStream.gcount()) != contentSize)
@@ -299,3 +298,4 @@ std::vector<uint8_t> HTTPClient::Response::bytes() {
   readRawBody();
   return rawBody;
 }
+

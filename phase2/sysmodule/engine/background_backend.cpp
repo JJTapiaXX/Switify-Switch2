@@ -1,3 +1,4 @@
+#include "s2_pairing.hpp"
 #include "background_backend.hpp"
 
 #include "NXConsoleLog.h"
@@ -16,7 +17,7 @@ constexpr auto PollInterval = std::chrono::milliseconds(50);
 constexpr auto SnapshotInterval = std::chrono::milliseconds(250);
 constexpr auto ReconnectInterval = std::chrono::seconds(30);
 constexpr auto ResourceLogInterval = std::chrono::seconds(30);
-constexpr const char* CredentialsFile = "/config/Switify/credentials.json";
+constexpr const char* CredentialsFile = switify_s2::credentialsPath;
 constexpr const char* ArtworkUrlFile =
     "/config/Switify/current-artwork-url";
 constexpr const char* ArtworkUrlTemporary =
@@ -95,7 +96,7 @@ bool BackgroundBackend::start() {
   const auto settings = swsettings::get();
   engine.setVolume(settings.outputVolume);
   engine.setHighQuality(settings.highQuality);
-  engine.setInteractiveAuthentication(false);
+  engine.setInteractiveAuthentication(true);
   engine.start();
   worker = std::thread([this] { run(); });
   nxlog::push("Background Spotify backend started");
@@ -847,7 +848,11 @@ void BackgroundBackend::publishSnapshot() {
   core.publishServiceState(serviceState(state), now);
   core.publishConnection(state == SpotifyEngine::State::Ready,
                          std::ifstream(CredentialsFile).good(), now);
-  core.publishTrack(playback.hasTrack ? playback.name : std::string{},
+  if (state == SpotifyEngine::State::Error) {
+    const auto detail = engine.statusText();
+    core.publishTrack({}, {}, detail.starts_with("Credential decode") ?
+        "Phone pairing failed" : detail, now);
+  } else core.publishTrack(playback.hasTrack ? playback.name : std::string{},
                     playback.hasTrack ? playback.artist : std::string{},
                     playback.hasTrack ? playback.album : engine.statusText(),
                     now);

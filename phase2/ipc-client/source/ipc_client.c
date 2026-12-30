@@ -1,3 +1,4 @@
+#include <kaihen.h>
 #include "switify/ipc_client.h"
 
 #include <string.h>
@@ -6,7 +7,15 @@ static Service g_switifyService;
 
 Result switifyIpcInitialize(void) {
   if (serviceIsActive(&g_switifyService)) return 0;
-  return smGetService(&g_switifyService, SWITIFY_IPC_SERVICE_NAME);
+  Service ro = {0}, hen = {0};
+  HenPluginName name = { .name = "Switify" };
+  Result rc = kaihenGetRoSession(&ro);
+  if (R_FAILED(rc)) return rc;
+  rc = kaihenOpenHomebrewSession(&ro, &hen);
+  if (R_FAILED(rc)) return rc;
+  rc = henOpenPlugin(&hen, &name, &g_switifyService);
+  serviceClose(&hen);
+  return rc;
 }
 
 void switifyIpcExit(void) { serviceClose(&g_switifyService); }
