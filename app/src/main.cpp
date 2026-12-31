@@ -1,4 +1,4 @@
-// Switify — native Spotify client for Nintendo Switch.
+// Switify â€” native Spotify client for Nintendo Switch.
 
 #include <borealis.hpp>
 #include <borealis/core/cache_helper.hpp>
@@ -90,7 +90,7 @@ int main(int argc, char* argv[]) {
       requiresSphairaApplicationSafeExit();
 #endif
 
-  // bell/cspot log through a global pointer that is NULL until installed —
+  // bell/cspot log through a global pointer that is NULL until installed â€”
   // the first log call from a worker thread would otherwise crash.
   nxlog::installBellLogger();
 #ifdef __SWITCH__
@@ -105,7 +105,7 @@ int main(int argc, char* argv[]) {
     nxlog::push("NetLoader launch detected; connecting live log channel");
     nxlinkSocket = nxlinkStdio();
   }
-  nxlog::pushf("Switify 0.8.0 starting (nxlink live logs: %s)",
+  nxlog::pushf("Switify 0.8.0 S2-a5 starting (nxlink live logs: %s)",
                nxlinkSocket >= 0 ? "connected" : "off");
   if (sphairaApplicationSafeExit)
     nxlog::push("Sphaira application loader detected; safe HOME exit enabled");
@@ -116,7 +116,12 @@ int main(int argc, char* argv[]) {
     return EXIT_FAILURE;
   }
 
-  brls::Application::createWindow("Switify");
+  try {
+    brls::Application::createWindow("Switify S2");
+  } catch (const std::exception& e) {
+    nxlog::pushf("Window creation failed: %s", e.what());
+    return EXIT_FAILURE;
+  }
   brls::Application::getPlatform()->setThemeVariant(brls::ThemeVariant::DARK);
   brls::Application::setGlobalQuit(false);
   // Subscribe before TextureCache installs its own exit callback, ensuring

@@ -54,9 +54,10 @@ static void on_applet_hook(AppletHookType hook, void* arg)
                     break;
             }
             break;
-#ifdef BOREALIS_USE_DEKO3D
+#ifdef BRLS_OUNCE
         case AppletHookType_OnOperationMode:
-            ((SwitchVideoContext*)platform->getVideoContext())->appletCallback(hook);
+            if (auto* video = static_cast<SwitchVideoContext*>(platform->getVideoContext()))
+                video->appletCallback(hook);
             break;
 #endif
         default:
@@ -64,13 +65,13 @@ static void on_applet_hook(AppletHookType hook, void* arg)
     }
 }
 
-SwitchPlatform::SwitchPlatform()
+SwitchPlatform::SwitchPlatform() : inputManager(nullptr), videoContext(nullptr)
 {
     // Cache theme variant before video context init
     // The background color is created once in the "static" command list
     // executed every frame, so we need to know the background color
     // to add the clear command to that list.
-    ColorSetId colorSetId;
+    ColorSetId colorSetId{};
     setsysGetColorSetId(&colorSetId);
 
     appletSetWirelessPriorityMode(AppletWirelessPriorityMode_OptimizedForWlan);
@@ -114,7 +115,7 @@ SwitchPlatform::SwitchPlatform()
 
 void SwitchPlatform::createWindow(std::string windowTitle, uint32_t windowWidth, uint32_t windowHeight, float windowXPos, float windowYPos)
 {
-#ifdef BOREALIS_USE_DEKO3D
+#ifdef BRLS_OUNCE
     this->videoContext = new SwitchVideoContext();
 #elif defined(__SDL2__)
     this->videoContext = new SDLVideoContext(windowTitle, windowWidth, windowHeight, 0, 0);
@@ -133,14 +134,14 @@ bool SwitchPlatform::canShowBatteryLevel()
 
 int SwitchPlatform::getBatteryLevel()
 {
-    u32 charge;
+    u32 charge{};
     psmGetBatteryChargePercentage(&charge);
     return (int)charge;
 }
 
 bool SwitchPlatform::isBatteryCharging()
 {
-    PsmChargerType type;
+    PsmChargerType type{};
     psmGetChargerType(&type);
     return type == PsmChargerType_EnoughPower || type == PsmChargerType_LowPower;
 }
@@ -162,7 +163,7 @@ bool SwitchPlatform::hasEthernetConnection()
 int SwitchPlatform::getWirelessLevel()
 {
     NifmInternetConnectionType type;
-    u32 wifiSignal;
+    u32 wifiSignal{};
     NifmInternetConnectionStatus status;
     nifmGetInternetConnectionStatus(&type, &wifiSignal, &status);
     return wifiSignal;
@@ -293,19 +294,20 @@ ThemeVariant SwitchPlatform::getThemeVariant()
 void SwitchPlatform::setThemeVariant(ThemeVariant theme)
 {
     this->themeVariant = theme;
-#ifdef BOREALIS_USE_DEKO3D
+#ifdef BRLS_OUNCE
     this->videoContext->recordStaticCommands();
 #endif
 }
 
 SwitchPlatform::~SwitchPlatform()
 {
+    appletUnhook(&applet_hook_cookie);
     delete this->audioPlayer;
     delete this->inputManager;
     delete this->videoContext;
     delete this->imeManager;
 
-    appletUnhook(&applet_hook_cookie);
+
 }
 
 } // namespace brls

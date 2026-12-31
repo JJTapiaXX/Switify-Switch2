@@ -114,6 +114,8 @@ SwitchInputManager::SwitchInputManager()
         clearVibration(i);
     }
 
+    hidSetTouchScreenOutputRanges(1280, 720);
+    hidInitializeTouchScreen();
     hidInitializeMouse();
     hidInitializeKeyboard();
     hidInitializeKeyboardMap();

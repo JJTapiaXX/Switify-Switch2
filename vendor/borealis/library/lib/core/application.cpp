@@ -108,16 +108,25 @@ void Application::createWindow(std::string windowTitle)
         return;
     }
 
-    if (VideoContext::sizeW == 0 || VideoContext::sizeH == 0)
+    try
     {
-        // Create a window with a default size and position
-        Application::getPlatform()->createWindow(windowTitle, ORIGINAL_WINDOW_WIDTH, ORIGINAL_WINDOW_HEIGHT);
+        if (VideoContext::sizeW == 0 || VideoContext::sizeH == 0)
+        {
+            // Create a window with a default size and position
+            Application::getPlatform()->createWindow(windowTitle, ORIGINAL_WINDOW_WIDTH, ORIGINAL_WINDOW_HEIGHT);
+        }
+        else
+        {
+            // Creates a window based on the window position and size data from the last non-full-screen mode
+            Application::getPlatform()->createWindow(windowTitle, VideoContext::sizeW, VideoContext::sizeH,
+                VideoContext::posX, VideoContext::posY);
+        }
     }
-    else
+    catch (...)
     {
-        // Creates a window based on the window position and size data from the last non-full-screen mode
-        Application::getPlatform()->createWindow(windowTitle, VideoContext::sizeW, VideoContext::sizeH,
-            VideoContext::posX, VideoContext::posY);
+        // init() already started the task thread. Join it before HBL unloads us.
+        Application::exit();
+        throw;
     }
 
     // Load most commonly used sounds

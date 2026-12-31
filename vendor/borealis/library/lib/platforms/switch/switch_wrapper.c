@@ -19,41 +19,37 @@
 #include <stdio.h>
 #include <switch.h>
 #include <unistd.h>
+#include <sys/stat.h>
+static bool locked;
+static void trace(const char* stage, Result rc, const char* mode) {
+    FILE* f = fopen("sdmc:/config/Switify/startup.log",mode);
+    if (f) {
+        fprintf(f,"%s 0x%x\n", stage, rc);
+        fclose(f);
+    }
+}
 
 static int nxlink_sock = -1;
 
 void userAppInit()
 {
-    printf("userAppInit\n");
-    appletLockExit();
-
-    // Init network
-    SocketInitConfig cfg = *(socketGetDefaultInitConfig());
-    AppletType at        = appletGetAppletType();
-    if (at == AppletType_Application || at == AppletType_SystemApplication)
-    {
-        cfg.num_bsd_sessions = 12; // default is 3
-        cfg.sb_efficiency    = 8; // default is 4
-        socketInitialize(&cfg);
-    }
-    else
-    {
-        cfg.num_bsd_sessions = 2;
-        cfg.sb_efficiency    = 1;
-        socketInitialize(&cfg);
-    }
+    mkdir("sdmc:/config", 0755);
+    mkdir("sdmc:/config/Switify", 0755);
+    trace("Alpha 5 startup", appletGetAppletType(), "w");
+    locked = R_SUCCEEDED(appletLockExit());
+    trace("socket", socketInitializeDefault(), "a");
 
 #ifdef DEBUG
     nxlink_sock = nxlinkStdio();
 #endif
 
-    romfsInit();
-    plInitialize(PlServiceType_User);
-    setsysInitialize();
-    setInitialize();
-    psmInitialize();
-    nifmInitialize(NifmServiceType_User);
-    lblInitialize();
+    trace("romfsInit", romfsInit(), "a");
+    trace("plInitialize", plInitialize(PlServiceType_User), "a");
+    trace("setsysInitialize", setsysInitialize(), "a");
+    trace("setInitialize", setInitialize(), "a");
+    trace("psmInitialize", psmInitialize(), "a");
+    trace("nifmInitialize", nifmInitialize(NifmServiceType_User), "a");
+    trace("lblInitialize", lblInitialize(), "a");
 }
 
 void userAppExit()
@@ -80,5 +76,6 @@ void userAppExit()
 
     socketExit();
 
-    appletUnlockExit();
+    if (locked) appletUnlockExit();
+    trace("userAppExit complete", 0, "a");
 }

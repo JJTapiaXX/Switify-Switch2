@@ -1,18 +1,51 @@
 # Switify for Nintendo Switch 2
 
-Use Spotify from the Ultrahand overlay while a kaiHEN plugin handles playback in the background. Pair once from Spotify on your phone. No separate Switify NRO is required.
+Browse Spotify in a full-screen app or control background playback from Ultrahand while you play. This unofficial Switch 2 port is based on [DomazinUS/Switify](https://github.com/DomazinUS/Switify). For the original Switch, use the [upstream releases](https://github.com/DomazinUS/Switify/releases).
 
-**[Download Switify for Switch 2 · Alpha 2.4](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/s2-alpha-2.4/Switify-Switch2-Alpha2.4.zip)** · [Release notes](https://github.com/JJTapiaXX/Switify-Switch2/releases/tag/s2-alpha-2.4) · [Build from source](switch2/BUILD.md)
+## Downloads
 
-This is an unofficial port of [DomazinUS/Switify](https://github.com/DomazinUS/Switify). Alpha 2.4 has worked on a Switch 2 in hardware testing. Compatibility can vary with firmware, games, account eligibility and Spotify service changes. For the original Switch, use [upstream releases](https://github.com/DomazinUS/Switify/releases).
+| Choose your setup | Download | Setup |
+|---|---|---|
+| Full-screen app | [**Switify NRO · Alpha 5**](https://github.com/JJTapiaXX/Switify-Switch2/raw/refs/heads/main/downloads/Switify-S2-NRO-0.8.0-alpha5.zip) | [Install the standalone app](#install-the-standalone-app) |
+| Background playback during games | [**Overlay and plugin · Alpha 2.4**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/s2-alpha-2.4/Switify-Switch2-Alpha2.4.zip) | [Install the overlay](#install-the-overlay) |
 
-## Before installing
+Both builds have run on Switch 2 hardware. These are alpha builds. Some features may vary by firmware, account and Spotify service availability.
+
+**Run one at a time.** Both clients use the same saved Spotify login. Stop background playback before launching the NRO and exit the NRO before starting the overlay. Either package works independently.
+
+## Features
+
+### Full-screen NRO
+
+- Browse Home, search for artists and podcasts, or open playlists and liked songs in Library.
+- Press **+** for the full player with album art, playback controls and synchronized lyrics where available.
+- Manage the queue, seek, shuffle, repeat and adjust EQ and streaming quality.
+
+### Ultrahand overlay
+
+Control playback during games through Ultrahand. The kaiHEN plugin keeps playing when you close the overlay. [Overlay release notes](https://github.com/JJTapiaXX/Switify-Switch2/releases/tag/s2-alpha-2.4)
+
+## Install the standalone app
+
+1. Start with a working Switch 2 homebrew menu and Spotify Premium. If the overlay is running, choose **Switify → Settings → Stop background playback**. Power down before removing the SD card.
+2. Extract **Switify-S2-NRO-0.8.0-alpha5.zip** to the SD card root. The only file it installs is `switch/Switify/Switify.nro`. Replace the old NRO when updating.
+3. Launch **Switify S2** from the homebrew menu. The standalone app requires neither Ultrahand nor the Switify plugin.
+
+### First login
+
+If your library loads, your saved session is active. Otherwise, connect the phone and console to the same Wi-Fi network, check the console clock and play a track in Spotify on the phone. Open the device picker and select **Switify S2**. Once connected, try a track from Home.
+
+[Standalone troubleshooting, checksum and build instructions](switch2/NRO.md)
+
+## Install the overlay
+
+### Requirements
 
 - Start with a Switch 2 already running [kaiHEN 1.0.0 or later](https://github.com/ouncebrew/kaihen/releases/tag/1.0.0). Follow kaiHEN’s instructions for your setup. This ZIP does not install or start kaiHEN.
 - Install [Ultrahand 2.7.0](https://github.com/ppkantorski/Ultrahand-Overlay/releases/tag/v2.7.0) using **sdout-ounce.zip**. This Switch 2 package includes [nx-ovlloader 2.1.0](https://github.com/ppkantorski/nx-ovlloader/releases/tag/v2.1.0) and Ultrahand Reload. Confirm the menu opens before adding Switify.
 - Use Spotify Premium and a phone with Spotify installed. Put the phone and console on the same trusted Wi-Fi network. Check the console date and time.
 
-## Install or update
+### Install or update
 
 1. If Switify is running, open **Switify → Settings → Stop background playback**. Back up existing Switify files privately and power down before removing the SD card.
 2. Download **Switify-Switch2-Alpha2.4.zip** from the link above. GitHub’s automatic source archives are for developers.
@@ -27,7 +60,7 @@ SD card root
 └── switch/.overlays/Switify.ovl
 ~~~
 
-## Pair and play
+### Pair and play
 
 1. On your phone, open Spotify and tap the device picker on the Now Playing screen.
 2. Choose **Switify S2**. If you see an older device called Switify, choose the one ending in **S2**. Users upgrading from earlier alphas need to pair once with this new device.
@@ -35,7 +68,7 @@ SD card root
 
 The overlay still displays **v0.6.0 S2-a2**. Alpha 2.4 updates the background plugin. To verify it loaded, look for **S2 a2.4 clock** in `config/Switify/background.log`.
 
-## Troubleshooting
+## Overlay troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
@@ -48,6 +81,10 @@ The overlay still displays **v0.6.0 S2-a2**. Alpha 2.4 updates the background pl
 **Privacy:** The SD card stores a reusable Spotify login. Never share credentials files, tokens, cookies, a complete config directory or unredacted logs. When reporting a problem, include the versions, last successful step and exact error. The new plugin leaves older `credentials.json` files alone.
 
 **Uninstall:** Stop the service and power down. Remove the four files listed above. To remove the saved login too, remove the private Switify credentials you no longer need. Leave other plugins and shared loader files in place.
+
+## Build from source
+
+[Standalone NRO](switch2/NRO.md#build-from-source) · [Overlay and kaiHEN plugin](switch2/BUILD.md)
 
 ## Credits and licensing
 

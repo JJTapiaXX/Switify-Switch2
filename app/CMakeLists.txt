@@ -1,26 +1,18 @@
 cmake_minimum_required(VERSION 3.13)
 
-# Switify — standalone Borealis app (Phase 1).
+# Switify â€” standalone Borealis app (Phase 1).
 # Build for Switch:  ..\build-app.ps1   (PLATFORM_SWITCH)
 # Build for desktop: cmake -B build -G Ninja -DPLATFORM_DESKTOP=ON
 
 set(BOREALIS_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/../vendor/borealis/library)
 
-include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
-include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
-
-project(Switify)
-
-# The borealis toolchain path only applies __SWITCH__ and the devkitA64
-# CPU/TLS flags to the borealis target itself (via BRLS_PLATFORM_OPTION).
-# bell/cspot/app must compile with the same define and flags, or platform
-# branches (WrappedSemaphore, mdnsd pipe, NXAudioSink selection) silently
-# pick the wrong side and TLS models mismatch libnx.
-if (PLATFORM_SWITCH)
-    add_compile_definitions(__SWITCH__)
-    add_compile_options(-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -ftls-model=local-exec)
-endif ()
-
+project(Switify C CXX)
+set(PLATFORM_SWITCH ON)
+set(BRLS_UNITY_BUILD OFF)
+add_compile_options(-mcpu=cortex-a78c+crypto -mtp=soft -ftls-model=local-exec -ffunction-sections -fdata-sections)
+include_directories("$ENV{DEVKITPRO}/portlibs/switch2/include")
+link_directories("$ENV{DEVKITPRO}/portlibs/switch2/lib")
+set(CMAKE_CXX_STANDARD 20)
 set(VERSION_MAJOR "0")
 set(VERSION_MINOR "8")
 set(VERSION_ALTER "0")
@@ -61,7 +53,7 @@ if (PLATFORM_SWITCH)
     )
 endif ()
 
-program_target(${PROJECT_NAME} "${MAIN_SRC}")
+add_executable(${PROJECT_NAME} "${MAIN_SRC}")
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -69,23 +61,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../targets/switch
 )
 target_compile_options(${PROJECT_NAME} PRIVATE -ffunction-sections -fdata-sections)
-target_link_libraries(${PROJECT_NAME} PRIVATE cspot borealis)
-if (PLATFORM_SWITCH)
-    find_package(CURL REQUIRED)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE CURL_STATICLIB)
-    target_include_directories(${PROJECT_NAME} PRIVATE ${CURL_INCLUDE_DIRS})
-    target_link_libraries(${PROJECT_NAME} PRIVATE ${CURL_LIBRARIES} z m)
-endif ()
+target_compile_definitions(Switify PRIVATE CURL_STATICLIB)
+target_link_options(Switify PRIVATE "-Wl,-Map=${CMAKE_BINARY_DIR}/Switify.map")
+target_link_libraries(Switify PRIVATE -Wl,--start-group cspot borealis curl z mbedtls mbedx509 mbedcrypto ouncevk-gl ounce m -Wl,--end-group)
 
-# --- NRO packaging (same recipe as the borealis demo / twiNX)
-if (PLATFORM_SWITCH)
-    add_custom_target(${PROJECT_NAME}.nro DEPENDS ${PROJECT_NAME}
-        COMMAND ${NX_NACPTOOL_EXE} --create "${PROJECT_NAME}" "${PROJECT_AUTHOR}" "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_ALTER}" ${PROJECT_NAME}.nacp --titleid=${PROJECT_TITLEID}
-        # copy_directory merges into an existing destination, so remove it
-        # first to prevent deleted prototype resources surviving in the NRO.
-        COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_BINARY_DIR}/resources
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_RESOURCES} ${CMAKE_BINARY_DIR}/resources
-        COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_BINARY_DIR}/resources/font
-        COMMAND ${NX_ELF2NRO_EXE} ${PROJECT_NAME}.elf ${PROJECT_NAME}.nro --icon=${PROJECT_ICON} --nacp=${PROJECT_NAME}.nacp --romfsdir=${CMAKE_BINARY_DIR}/resources
-    )
-endif ()

@@ -16,7 +16,7 @@
 
 #pragma once
 
-#ifdef BOREALIS_USE_DEKO3D
+#ifdef BRLS_OUNCE
 #include <borealis/platforms/switch/switch_video.hpp>
 #elif defined(__SDL2__)
 #include <borealis/platforms/sdl/sdl_video.hpp>
@@ -81,7 +81,7 @@ class SwitchPlatform : public Platform
     SwitchInputManager* inputManager;
     SwitchImeManager* imeManager;
 
-#ifdef BOREALIS_USE_DEKO3D
+#ifdef BRLS_OUNCE
     SwitchVideoContext* videoContext;
 #elif defined(__SDL2__)
     SDLVideoContext* videoContext;

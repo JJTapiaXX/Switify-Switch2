@@ -18,90 +18,31 @@ limitations under the License.
 
 #pragma once
 
-#include <nanovg/framework/CMemPool.h>
 #include <switch.h>
-
 #include <borealis/core/video.hpp>
-#include <deko3d.hpp>
-#include <nanovg/dk_renderer.hpp>
-#include <optional>
-
-typedef Event _LibNXEvent; // "Event" alone clashes with brls::Event
-
-namespace brls
-{
-
-static constexpr const unsigned FRAMEBUFFERS_COUNT = 3;
-
-// deko3d video context
-class SwitchVideoContext : public VideoContext
-{
+#include <EGL/egl.h>
+namespace brls {
+class SwitchVideoContext final : public VideoContext {
   public:
     SwitchVideoContext();
     ~SwitchVideoContext() override;
-
     void clear(NVGcolor color) override;
-    void resetState() override;
     void beginFrame() override;
     void endFrame() override;
+    void resetState() override;
     void setSwapInterval(int interval) override;
-    double getScaleFactor() override;
-    NVGcontext* getNVGContext() override;
-
-    void appletCallback(AppletHookType hookType);
-
-    void recordStaticCommands();
-
-    dk::Device getDeko3dDevice();
-
-    dk::Queue getQueue();
-
-    dk::Image* getFramebuffer();
-
-    int allocateImageIndex();
-    bool freeImageIndex(int index);
-    bool updateImageDescriptor(dk::CmdBuf cmdbuf, int index, dk::ImageDescriptor const& descriptor);
-    void invalidateImageDescriptors(dk::CmdBuf cmdbuf);
-
-    void queueWaitFence(DkFence* fence);
-
-    void queueSignalFence(DkFence* fence, bool flash = false);
-
-    void queueFlush();
-
+    double getScaleFactor() override { return 1.0; }
+    NVGcontext* getNVGContext() override { return vg; }
+    void appletCallback(AppletHookType) { resizePending = true; }
+    void recordStaticCommands() {}
   private:
-    _LibNXEvent defaultDisplayResolutionChangeEvent;
-    bool displayResolutionChangeEventReady = true;
-
-    void resetFramebuffer(); // triggered by either display resolution change event or operation mode change event
-    void updateWindowSize();
-    void createFramebufferResources();
-
-    void destroyFramebufferResources();
-
-    float framebufferWidth, framebufferHeight;
-    int imageSlot;
-
-    dk::UniqueDevice device;
-    dk::UniqueQueue queue;
-    dk::UniqueCmdBuf cmdbuf;
-    dk::UniqueSwapchain swapchain;
-
-    dk::Image depthBuffer;
-    CMemPool::Handle depthBufferHandle;
-
-    dk::Image framebuffers[FRAMEBUFFERS_COUNT];
-    CMemPool::Handle framebuffersHandles[FRAMEBUFFERS_COUNT];
-
-    DkCmdList framebuffersCmdLists[FRAMEBUFFERS_COUNT];
-    DkCmdList renderCmdlist;
-
-    std::optional<CMemPool> imagesPool;
-    std::optional<CMemPool> codePool;
-    std::optional<CMemPool> dataPool;
-
-    std::optional<nvg::DkRenderer> renderer;
-    NVGcontext* nvgContext;
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLSurface surface = EGL_NO_SURFACE;
+    EGLContext context = EGL_NO_CONTEXT;
+    NVGcontext* vg = nullptr;
+    int width = 0, height = 0;
+    bool resizePending = true;
+    void updateSize();
+    void releaseVideo() noexcept;
 };
-
-} // namespace brls
+}
