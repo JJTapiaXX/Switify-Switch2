@@ -1,6 +1,6 @@
 # Switify for Switch 2 · Standalone NRO v1.0.0
 
-[Download the NRO ZIP](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.0/Switify-Switch2-NRO-v1.0.0.zip) · [Both Switch 2 packages](../README.md#downloads)
+[Download the NRO ZIP](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-NRO-v1.0.0.zip) · [Both Switch 2 packages](../README.md#downloads)
 
 ZIP SHA-256 `168a8ea20c18aca3ae4e85b7f023f0c3d2b5af7b633e310cc568c0639b4504ef`
 
