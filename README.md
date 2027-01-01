@@ -1,4 +1,8 @@
-# Switify for Nintendo Switch 2 · v1.0.0
+<p align="center">
+  <img src="app/resources/icon/icon.jpg" alt="Switify" width="160" height="160">
+</p>
+
+<h1 align="center">Switify for Nintendo Switch 2 · v1.0.0</h1>
 
 Browse Spotify in a full-screen app or control background playback from Ultrahand while you play. This unofficial Switch 2 port is based on [DomazinUS/Switify](https://github.com/DomazinUS/Switify). For the original Switch, use the [upstream releases](https://github.com/DomazinUS/Switify/releases).
 
