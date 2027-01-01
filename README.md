@@ -109,3 +109,11 @@ SD card root
 Original application by HiroshiYamauchi and the [Switify contributors](https://github.com/DomazinUS/Switify/graphs/contributors). Switch 2 fork maintained by [JJTapiaXX](https://github.com/JJTapiaXX). Thanks to the kaiHEN, ounce-devkit, libultrahand, cspot and Bell projects. The [go-librespot discovery fix](https://github.com/devgianlu/go-librespot/commit/5555603) informed the new phone pairing flow.
 
 The engine is GPL-3.0-or-later and the separately built overlay is GPL-2.0-only. See [LICENSE](LICENSE), [LICENSES](LICENSES), [third-party notices](THIRD_PARTY_NOTICES.md), [libkaihen license](switch2/libkaihen/LICENSE) and [upstream documentation](README.upstream.md). This project is independent of Spotify and Nintendo.
+
+## ☕ Support My Work
+
+If you enjoy my work and would like to support future projects, consider buying me a coffee!
+
+[![Buy Me a Coffee via PayPal](https://img.shields.io/badge/%E2%98%95_Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=paypal&logoColor=black)](https://www.paypal.com/donate/?hosted_button_id=VF366Q7L2QYJS)
+
+*Donations are optional. Thank you for your support! ❤️*
