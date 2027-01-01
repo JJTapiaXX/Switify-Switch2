@@ -100,7 +100,10 @@ class BackgroundBackend {
   ServiceCore& core;
   SpotifyEngine& engine;
   std::atomic<bool> running{false};
-  std::thread worker;
+  std::thread worker, coverWorker;
+  std::mutex coverLock;
+  std::string coverUrl;
+  void fetchCovers();
   std::chrono::steady_clock::time_point nextReconnect{};
   std::string lastArtworkUrl;
   bool artworkUrlPublished = false;

@@ -2,7 +2,7 @@
   <img src="app/resources/icon/icon.jpg" alt="Switify" width="160" height="160">
 </p>
 
-<h1 align="center">Switify for Nintendo Switch 2 · v1.0.0</h1>
+<h1 align="center">Switify for Nintendo Switch 2 · v1.0.1</h1>
 
 Browse Spotify in a full-screen app or control background playback from Ultrahand while you play. This unofficial Switch 2 port is based on [DomazinUS/Switify](https://github.com/DomazinUS/Switify). For the original Switch, use the [upstream releases](https://github.com/DomazinUS/Switify/releases).
 
@@ -11,9 +11,9 @@ Browse Spotify in a full-screen app or control background playback from Ultrahan
 | Choose your setup | Download | Setup |
 |---|---|---|
 | Full-screen app | [**Switify NRO v1.0.0**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.0/Switify-Switch2-NRO-v1.0.0.zip) | [Install the standalone app](#install-the-standalone-app) |
-| Background playback during games | [**Switify Overlay v1.0.0**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.0/Switify-Switch2-Overlay-v1.0.0.zip) | [Install the overlay](#install-the-overlay) |
+| Background playback during games | [**Switify Overlay v1.0.1**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-Overlay-v1.0.1.zip) | [Install the overlay](#install-the-overlay) |
 
-Both packages have run on Switch 2 hardware. Version 1.0.0 brings the two existing downloads under one release number. If you already have both working, no reinstall is needed. Earlier build identifiers may still appear in the apps and logs.
+**Overlay v1.0.1** updates the background service and overlay together. Replace both files and restart the console. The full-screen NRO remains at v1.0.0 and needs no update.
 
 **Run one at a time.** Both clients use the same saved Spotify login. Stop background playback before launching the NRO and exit the NRO before starting the overlay. Either package works independently.
 
@@ -27,7 +27,9 @@ Both packages have run on Switch 2 hardware. Version 1.0.0 brings the two existi
 
 ### Ultrahand overlay
 
-Control playback during games through Ultrahand. The kaiHEN plugin keeps playing when you close the overlay. [Release notes and checksums](https://github.com/JJTapiaXX/Switify-Switch2/releases/tag/v1.0.0)
+Open Switify from HOME or during a game to start the service automatically. The plugin downloads missing cover art in the background. Playlist rows load in small batches, and the overlay handles quick directional taps while you browse.
+
+Control playback during games through Ultrahand. The kaiHEN plugin keeps playing when you close the overlay. [Release notes and checksums](https://github.com/JJTapiaXX/Switify-Switch2/releases/tag/v1.0.1)
 
 ## Install the standalone app
 
@@ -52,7 +54,7 @@ If your library loads, your saved session is active. Otherwise, connect the phon
 ### Install or update
 
 1. If Switify is running, open **Switify → Settings → Stop background playback**. Back up existing Switify files privately and power down before removing the SD card.
-2. Download **Switify-Switch2-Overlay-v1.0.0.zip** from the link above. GitHub’s automatic source archives are for developers.
+2. Download **Switify-Switch2-Overlay-v1.0.1.zip** from the link above. GitHub’s automatic source archives are for developers.
 3. Extract the contents directly to the SD card root. Merge the three folders. Check the paths below, including the leading dot in **.overlays**. Keep the empty **manual.flag** file so the plugin starts on demand.
 4. Start kaiHEN, open Ultrahand with your configured shortcut (by default, hold **C** for half a second), then select **Switify**. The overlay starts the plugin.
 
@@ -75,7 +77,8 @@ SD card root
 | Symptom | What to check |
 | --- | --- |
 | Ultrahand will not open | Check `kaihen/plugins/nx-ovlloader/nx-ovlloader.nso` and `switch/.overlays/ovlmenu.ovl`. Run Ultrahand Reload from the homebrew menu. |
-| Dormant or Starting | Check the plugin path and `kaihen/plugin-status.txt`. In Switify Settings, try **Retry automatic startup** and **Refresh connection**. |
+| Missing cover art | Allow a few seconds for a new cover to load. Check that both the overlay and plugin were updated and restart kaiHEN. Some tracks may lack a supported image. |
+| Dormant or Starting | Check the plugin path and `kaihen/plugin-status.txt`. In Switify Settings, try **Start playback service** and **Refresh connection**. |
 | Phone cannot see Switify S2 | Open the overlay first. Allow Spotify local network access. Avoid guest Wi-Fi or networks that isolate devices. A saved login may skip discovery. |
 | TLS error or clock warning | Correct the console date and time, confirm the PEM file is present, then restart the plugin. |
 | Online but Login5 rejects the session | Confirm the bundled plugin is running. To reset pairing, stop the plugin and privately rename `config/Switify/credentials-s2-v2.json` to a backup, then restart and pair with **Switify S2** once. If it repeats, record the error instead of repeatedly signing in. |

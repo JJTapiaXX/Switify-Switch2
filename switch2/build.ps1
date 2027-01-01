@@ -27,7 +27,22 @@ if ((Get-FileHash deps/ultra.zip).Hash -ne '97AB690BB33E06120AE3003B97090397D15A
 & $Ninja -C out/bg -j4
 
 $arch = "-mcpu=cortex-a78c+crypto -mtp=soft -fPIE".Split()
-$inc = @("libkaihen/include","$u/common","$u/libtesla/include","$u/libultra/include","$p/common/include","$p/ipc-client/include","$Sdk/libounce/include","$k/include","$port/include") | ForEach-Object {"-I$_"}
+$header = [IO.File]::ReadAllText("$PWD/$u/libtesla/include/tesla.hpp")
+$marker = '// Directional key release tracking'
+if ($header.IndexOf($marker) -lt 0) { throw 'Unexpected input handler' }
+$header = $header.Replace($marker, "
+            // Retain a single sampled direction released before this frame.
+            const u64 tapMask = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT;
+            const u64 tap = keysDown & tapMask;
+            if (!handled && !touchDetected && !keysHeld && tap && !(keysDown & ~tapMask) &&
+                ((!!(tap & KEY_UP)) + (!!(tap & KEY_DOWN)) +
+                 (!!(tap & KEY_LEFT)) + (!!(tap & KEY_RIGHT)) == 1))
+                keysHeld = tap;
+")
+$header = $header.Replace("waiterForUEvent(&eventPollerStopEvent), 16'000'000ULL", "waiterForUEvent(&eventPollerStopEvent), shData->overlayOpen.load() ? 8'000'000ULL : 16'000'000ULL")
+New-Item -ItemType Directory -Force -Path out/input | Out-Null
+[IO.File]::WriteAllText("$PWD/out/input/tesla.hpp", $header)
+$inc=@("out/input","libkaihen/include","$u/common","$u/libtesla/include","$u/libultra/include","$p/common/include","$p/ipc-client/include","$Sdk/libounce/include","$k/include","$port/include") | ForEach-Object {"-I$_"}
 $flags = "-Os -ffunction-sections -fdata-sections -fno-strict-aliasing -D__SWITCH__ -D__SWITCH2__ -DNDEBUG=1 -DULTRAHAND_OUNCE_BACKEND=1".Split()
 $objects = @()
 foreach ($file in Get-ChildItem "$p/overlay/source/*","$p/ipc-client/source/*","$u/common/*","$u/libtesla/source/*","$u/libultra/source/*" -Include *.cpp,*.c) {
@@ -52,7 +67,7 @@ $roots = [IO.File]::ReadAllText("$PWD/../vendor/cspot/bell/main/io/ounce_roots.i
 if (!$roots.StartsWith('R"ROOTS(') -or !$roots.EndsWith(')ROOTS"')) {throw 'Invalid root bundle'}
 [IO.File]::WriteAllText("$sd/config/Switify/ounce-ca.pem",$roots.Substring(8,$roots.Length-15))
 & "$Sdk/tools/bin/elf2nso.exe" out/bg/switify-background "$plugin/Switify.nso"
-& "$Sdk/tools/bin/nacptool.exe" --create Switify "Switify contributors" "0.6.0-S2a2" out/Switify.nacp
+& "$Sdk/tools/bin/nacptool.exe" --create Switify "Switify contributors" "1.0.1" out/Switify.nacp
 & "$Sdk/tools/bin/elf2nro.exe" out/Switify.elf $overlay --nacp=out/Switify.nacp
 $x = [IO.File]::OpenWrite($overlay)
 try {

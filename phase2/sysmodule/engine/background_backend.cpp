@@ -1,5 +1,8 @@
 #include "s2_pairing.hpp"
+#include <switch.h>
+#include <kaihen/plugin.h>
 #include "background_backend.hpp"
+#include "HTTPClient.h"
 
 #include "NXConsoleLog.h"
 #include "app_settings.hpp"
@@ -99,6 +102,8 @@ bool BackgroundBackend::start() {
   engine.setInteractiveAuthentication(true);
   engine.start();
   worker = std::thread([this] { run(); });
+  try { coverWorker = std::thread([this] { fetchCovers(); }); }
+  catch (...) { nxlog::push("Cover worker unavailable"); }
   nxlog::push("Background Spotify backend started");
   return true;
 }
@@ -107,6 +112,7 @@ void BackgroundBackend::stop() {
   if (!running.exchange(false)) return;
   core.configureCommands(false, SwitifyIpcCapability_Status, monotonicMs());
   if (worker.joinable()) worker.join();
+  if (coverWorker.joinable()) coverWorker.join();
   engine.shutdown();
   nxlog::push("Background Spotify backend stopped");
 }
@@ -817,6 +823,71 @@ SwitifyControlResult BackgroundBackend::processBrowse(
   return SwitifyControlResult_Ok;
 }
 
+// Bounded direct-mapped cache. Store the full URL to reject slot collisions.
+static bool fetchCover(const std::string& url, const std::atomic<bool>& alive) {
+  constexpr char prefix[] = "https://i.scdn.co/image/";
+  const auto offset = sizeof(prefix)-1;
+  if (url.size()!=offset+40 || url.compare(0,offset,prefix) ||
+      url.find_first_not_of("0123456789abcdefABCDEF",offset)!=std::string::npos) return true;
+  const auto path = "/config/Switify/cover-" + url.substr(url.size()-1) + ".bin";
+  const auto tmp = path + ".tmp";
+  {
+    std::ifstream cached(path, std::ios::binary);
+    char key[64]{};
+    if (cached.read(key,sizeof key) && url == std::string(key,sizeof key) &&
+        cached.peek()==255) return true;
+  }
+  auto response = bell::HTTPClient::get(url);
+  const auto length = response->contentLength();
+  if (response->statusCode()!=200 || length<4 || length>384*1024) {
+    nxlog::pushf("Cover HTTP %d size=%u",response->statusCode(),unsigned(length));
+    return false;
+  }
+  std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
+  if (!out.write(url.data(),url.size())) return false;
+  char buffer[2048];
+  size_t left=length;
+  unsigned tail=0;
+  while (left && alive.load()) {
+    auto n=std::min(left,sizeof buffer);
+    if (!response->stream().read(buffer,n)) break;
+    if (left==length && std::memcmp(buffer,"\xff\xd8\xff",3)) break;
+    if (!out.write(buffer,n)) break;
+    for (size_t i=n>2?n-2:0;i<n;++i) tail=((tail<<8)|static_cast<unsigned char>(buffer[i]))&65535;
+    left-=n;
+  }
+  out.close();
+  if (!left && tail==0xffd9 && out.good()) {
+    std::remove(path.c_str());
+    if (!std::rename(tmp.c_str(),path.c_str())) return true;
+  }
+  std::remove(tmp.c_str());
+  return false;
+}
+
+void BackgroundBackend::fetchCovers() {
+  std::string job;
+  unsigned attempts=0, delay=0;
+  while (running.load()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    try {
+      {
+        std::lock_guard<std::mutex> guard(coverLock);
+        if (job!=coverUrl) {
+          job=coverUrl;
+          attempts=0;
+          delay=3;
+          continue;
+        }
+      }
+      if (job.empty() || attempts>=3 || !running.load()) continue;
+      if (delay) { --delay; continue; }
+      delay=12*++attempts;
+      if (fetchCover(job,running)) attempts=3;
+    } catch (...) { nxlog::push("Cover fetch failed"); }
+  }
+}
+
 void BackgroundBackend::publishArtworkUrl(const std::string& url) {
   if (artworkUrlPublished && lastArtworkUrl == url) return;
 
@@ -835,6 +906,8 @@ void BackgroundBackend::publishArtworkUrl(const std::string& url) {
   }
   lastArtworkUrl = url;
   artworkUrlPublished = true;
+  std::lock_guard<std::mutex> guard(coverLock);
+  coverUrl = url;
 }
 
 void BackgroundBackend::publishSnapshot() {
@@ -882,6 +955,8 @@ void BackgroundBackend::publishSnapshot() {
 
 void BackgroundBackend::run() {
   auto nextSnapshot = std::chrono::steady_clock::now();
+  auto lastPoll = nextSnapshot;
+  bool hadApplication = false;
   auto nextResourceLog =
       std::chrono::steady_clock::now() + ResourceLogInterval;
   nextReconnect = std::chrono::steady_clock::now() + ReconnectInterval;
@@ -894,12 +969,32 @@ void BackgroundBackend::run() {
         process(message);
 
       const auto now = std::chrono::steady_clock::now();
+      const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastPoll);
+      lastPoll = now;
+      if (gap.count() >= 2000) {
+        nxlog::pushf("Background poll gap=%lld ms (possible suspend or stall)",
+                     static_cast<long long>(gap.count()));
+        nextResourceLog = now;
+      }
       if (now >= nextSnapshot) {
+        const bool hasApplication = pluginRunningApplication() != 0;
+        if (hasApplication != hadApplication) {
+          hadApplication = hasApplication;
+          nxlog::push(hasApplication ? "Switify: application started" : "Switify: application closed");
+          nextResourceLog = now;
+        }
         publishSnapshot();
         nextSnapshot = now + SnapshotInterval;
       }
       if (now >= nextResourceLog) {
         nxlog::pushHeapUsage("periodic");
+        u64 used = 0, limit = 0;
+        if (R_SUCCEEDED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) &&
+            R_SUCCEEDED(svcGetInfo(&limit, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0))) {
+          nxlog::pushf("Process memory used=%llu KiB limit=%llu KiB state=%d",
+                       (unsigned long long)(used / 1024), (unsigned long long)(limit / 1024),
+                       static_cast<int>(engine.state()));
+        }
         nextResourceLog = now + ResourceLogInterval;
       }
       if (engine.state() == SpotifyEngine::State::Error &&

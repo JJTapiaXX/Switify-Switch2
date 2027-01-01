@@ -27,8 +27,8 @@ constexpr SocketInitConfig SocketConfig = {
     .udp_tx_buf_size = 0x2000,
     .udp_rx_buf_size = 0xA500,
     .sb_efficiency = 2,
-    .num_bsd_sessions = 4,
-    .bsd_service_type = BsdServiceType_User,
+    .num_bsd_sessions = 3,
+    .bsd_service_type = BsdServiceType_System,
 };
 
 Result socketInitResult = MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
@@ -63,7 +63,7 @@ static int run(void*) {
   nxlog::installBellLogger();
   nxlog::setLogFile("/config/Switify/background.log", 512 * 1024);
   nxlog::setQueueEnabled(false);
-  nxlog::pushf("S2 a2.4 clock rc=0x%08X unix=%lld", clockResult,
+  nxlog::pushf("Switify v1.0.1 clock rc=0x%08X unix=%lld", clockResult,
                static_cast<long long>(now));
 #ifdef SWITIFY_LIGHTWEIGHT_OVERLAY
   nxlog::push(
@@ -77,7 +77,7 @@ static int run(void*) {
   nxlog::push("Resilient profile: 8192 KiB heap, Vorbis-only decoder");
 #endif
   nxlog::push(
-      "Compatibility profile: Applet pool, lazy audout, 4 BSD sessions");
+      "Network profile: bsd:s only, 3 sessions, 160 KiB transfer, no overlay sockets");
   nxlog::push("Network profile: TCP and UDP pairing");
   nxlog::pushHeapUsage("startup");
 
@@ -92,7 +92,13 @@ static int run(void*) {
   abortUnless(switify::phase2::switch_service::initialize(*core));
 
   abortUnless(svcSignalEvent(pluginReady));
-  if (clockReady) socketInitResult = socketInitialize(&SocketConfig);
+  // A failed bsd:u initialization coincided with a console crash. Do not
+  // retry it, even if the system service is unavailable on this firmware.
+  if (clockReady) {
+    nxlog::pushf("Switify: opening bsd:s app=%u", pluginRunningApplication() ? 1u : 0u);
+    socketInitResult = socketInitialize(&SocketConfig);
+    nxlog::pushf("Switify: bsd:s initialization rc=0x%08X", socketInitResult);
+  }
   auto backend = std::unique_ptr<switify::phase2::BackgroundBackend>(
       new (std::nothrow) switify::phase2::BackgroundBackend(*core));
   if (!backend)
@@ -113,7 +119,7 @@ static int run(void*) {
     nxlog::pushHeapUsage("Spotify backend started");
   } else {
     char detail[40];
-    std::snprintf(detail, sizeof(detail), "Network unavailable: 0x%08X",
+    std::snprintf(detail, sizeof(detail), "bsd:s unavailable 0x%08X",
                   socketInitResult);
     core->configureCommands(false, SwitifyIpcCapability_Status, 0);
     core->publishServiceState(SwitifyServiceState_Error, 0);

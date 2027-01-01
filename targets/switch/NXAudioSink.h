@@ -13,6 +13,7 @@
 #include <switch.h>
 
 #include <atomic>
+#include <chrono>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -107,7 +108,8 @@ class NXAudioSink : public AudioSink {
 
   bool ensureInitialized();
   void submitCurrentBuffer();
-  int16_t* acquireWritePointer();  // blocks until the current buffer has room
+  void recoverAudio(const char* stage, Result rc);
+  std::chrono::steady_clock::time_point retryAfter{};
   void pushOutputFrame(float l, float r);
   void updateEqualizer();
   void initializeResampler();

@@ -14,8 +14,7 @@ NXAudioSink::NXAudioSink() {
     bufferMem[i] = aligned_alloc(0x1000, alignedSize);
     if (!bufferMem[i]) {
       nxlog::push("NXAudioSink: audio buffer allocation failed");
-      for (int allocated = 0; allocated < i; ++allocated)
-        free(bufferMem[allocated]);
+      // The destructor owns even a partially constructed buffer array.
       return;
     }
     memset(bufferMem[i], 0, alignedSize);
@@ -40,20 +39,39 @@ NXAudioSink::~NXAudioSink() {
   for (int i = 0; i < BUFFER_COUNT; i++) free(bufferMem[i]);
 }
 
+void NXAudioSink::recoverAudio(const char* stage, Result rc) {
+  // Never write a queued buffer after a failed release. Close the old
+  // endpoint before retrying, then reset conversion state on the next feed.
+  if (initialized) {
+    audoutStopAudioOut();
+    audoutExit();
+    initialized = false;
+  }
+  resetRequested = true;
+  retryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  nxlog::pushf("Audio recovery: %s rc=0x%x slot=%d; retry in 2s",
+               stage, rc, currentBuffer);
+}
+
 bool NXAudioSink::ensureInitialized() {
   if (initialized) return true;
   if (!prepared) return false;
+  if (std::chrono::steady_clock::now() < retryAfter) {
+    // Keep a failed endpoint from turning the PCM consumer into a busy loop.
+    svcSleepThread(20000000);
+    return false;
+  }
 
   Result rc = audoutInitialize();
   if (R_FAILED(rc)) {
-    nxlog::pushf("NXAudioSink: lazy audoutInitialize failed: 0x%x", rc);
+    recoverAudio("initialize", rc);
     return false;
   }
 
   rc = audoutStartAudioOut();
   if (R_FAILED(rc)) {
-    nxlog::pushf("NXAudioSink: lazy audoutStartAudioOut failed: 0x%x", rc);
     audoutExit();
+    recoverAudio("start", rc);
     return false;
   }
 
@@ -176,8 +194,8 @@ void NXAudioSink::submitCurrentBuffer() {
   const Result appendResult =
       audoutAppendAudioOutBuffer(&audioBuffers[currentBuffer]);
   if (R_FAILED(appendResult)) {
-    nxlog::pushf("NXAudioSink: audout append failed: 0x%x", appendResult);
-    bufferQueued[currentBuffer] = false;
+    recoverAudio("append", appendResult);
+    return;
   } else {
     bufferQueued[currentBuffer] = true;
   }
@@ -186,12 +204,20 @@ void NXAudioSink::submitCurrentBuffer() {
 
   // If the next buffer is still queued in audout, block until a buffer is
   // released. This is the backpressure that paces the whole player.
-  while (bufferQueued[currentBuffer]) {
+  for (int attempt = 0; bufferQueued[currentBuffer]; ++attempt) {
+    if (attempt == BUFFER_COUNT) {
+      recoverAudio("no release progress", 0);
+      return;
+    }
     AudioOutBuffer* released = nullptr;
     u32 releasedCount = 0;
-    Result rc = audoutWaitPlayFinish(&released, &releasedCount, UINT64_MAX);
-    if (R_FAILED(rc))
-      break;
+    // One buffer is 100 ms. Allow up to 500 ms per event, at most
+    // four events including unrelated releases before reopening the stream.
+    Result rc = audoutWaitPlayFinish(&released, &releasedCount, 500000000ULL);
+    if (R_FAILED(rc) || !released || !releasedCount || releasedCount > BUFFER_COUNT) {
+      recoverAudio("release wait", rc);
+      return;
+    }
     for (u32 n = 0; n < releasedCount && released != nullptr; n++) {
       for (int i = 0; i < BUFFER_COUNT; i++) {
         if (released == &audioBuffers[i]) {
@@ -294,7 +320,7 @@ NXAudioSink::InputFrame NXAudioSink::inputFrameAt(int64_t frame) const {
 void NXAudioSink::produceResampledFrames() {
   constexpr uint64_t outputRate = 48000;
   constexpr uint64_t phaseStride = outputRate / RESAMPLER_PHASES;
-  while (resamplerCount != 0) {
+  while (initialized && resamplerCount != 0) {
     const uint64_t base = nextOutputNumerator / outputRate;
     if (base + 8 >= resamplerInputFrames) break;
     const size_t phase = static_cast<size_t>(
@@ -349,7 +375,7 @@ void NXAudioSink::feedPCMFrames(const uint8_t* buffer, size_t bytes) {
 
   const int16_t* in = (const int16_t*)buffer;
   const size_t inFrames = bytes / BYTES_PER_FRAME;
-  for (size_t frame = 0; frame < inFrames; ++frame)
+  for (size_t frame = 0; initialized && frame < inFrames; ++frame)
     appendInputFrame(static_cast<float>(in[frame * 2]),
                      static_cast<float>(in[frame * 2 + 1]));
 }

@@ -20,7 +20,7 @@ void borrow(const uint8_t** pixels, int* width, int* height) {
 
 #else
 
-#include <curl/curl.h>
+
 #include <switch.h>
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
@@ -34,6 +34,7 @@ void borrow(const uint8_t** pixels, int* width, int* height) {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -43,28 +44,14 @@ namespace {
 
 constexpr size_t MaxEncodedBytes = 384 * 1024;
 constexpr size_t MaxCacheEntries = 128;
-constexpr uint64_t RetryDelayNs = UINT64_C(5000000000);
+constexpr uint64_t RetryDelayNs = UINT64_C(1500000000);
 constexpr const char* CacheDirectory =
     "sdmc:/config/Switify/artwork-cache";
 constexpr const char* CacheIndex =
     "sdmc:/config/Switify/artwork-cache/index";
 
-constexpr SocketInitConfig SocketConfig = {
-    .tcp_tx_buf_size = 0x800,
-    .tcp_rx_buf_size = 0x2000,
-    .tcp_tx_buf_max_size = 0x2EE0,
-    .tcp_rx_buf_max_size = 0x8000,
-    .udp_tx_buf_size = 0,
-    .udp_rx_buf_size = 0,
-    .sb_efficiency = 2,
-    .num_bsd_sessions = 1,
-    .bsd_service_type = BsdServiceType_User,
-};
-
 std::atomic_bool running{false};
 bool threadCreated = false;
-bool socketReady = false;
-bool curlReady = false;
 Thread workerThread{};
 Mutex stateMutex{};
 CondVar stateChanged{};
@@ -169,7 +156,7 @@ std::vector<uint8_t> readFile(const std::string& path) {
     return bytes;
   }
   const long length = std::ftell(file);
-  if (length <= 0 || static_cast<size_t>(length) > MaxEncodedBytes ||
+  if (length <= 0 || static_cast<size_t>(length) > MaxEncodedBytes + 64 ||
       std::fseek(file, 0, SEEK_SET) != 0) {
     std::fclose(file);
     return bytes;
@@ -178,105 +165,6 @@ std::vector<uint8_t> readFile(const std::string& path) {
   if (std::fread(bytes.data(), 1, bytes.size(), file) != bytes.size())
     bytes.clear();
   std::fclose(file);
-  return bytes;
-}
-
-void saveFile(const std::string& url, const std::vector<uint8_t>& bytes) {
-  if (!supportedJpeg(bytes)) return;
-  mkdir("sdmc:/config", 0755);
-  mkdir("sdmc:/config/Switify", 0755);
-  mkdir(CacheDirectory, 0755);
-  const std::string destination = cachePath(url);
-  const std::string temporary = destination + ".overlay.tmp";
-  FILE* file = std::fopen(temporary.c_str(), "wb");
-  if (!file) return;
-  const bool written =
-      std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-  const bool closed = std::fclose(file) == 0;
-  if (!written || !closed) {
-    std::remove(temporary.c_str());
-    return;
-  }
-  std::remove(destination.c_str());
-  if (std::rename(temporary.c_str(), destination.c_str()) != 0) {
-    std::remove(temporary.c_str());
-    return;
-  }
-  touchCache(url);
-}
-
-size_t receiveBytes(char* data, size_t size, size_t count, void* userData) {
-  const size_t length = size * count;
-  auto& bytes = *static_cast<std::vector<uint8_t>*>(userData);
-  if (length > MaxEncodedBytes || bytes.size() > MaxEncodedBytes - length)
-    return 0;
-  const auto* begin = reinterpret_cast<const uint8_t*>(data);
-  bytes.insert(bytes.end(), begin, begin + length);
-  return length;
-}
-
-int transferProgress(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-  return running.load() ? 0 : 1;
-}
-
-bool openNetwork() {
-  if (socketReady && curlReady) return true;
-  socketReady = R_SUCCEEDED(socketInitialize(&SocketConfig));
-  if (!socketReady) return false;
-  curlReady = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
-  if (!curlReady) {
-    socketExit();
-    socketReady = false;
-    return false;
-  }
-  return true;
-}
-
-void closeNetwork() {
-  if (curlReady) {
-    curl_global_cleanup();
-    curlReady = false;
-  }
-  if (socketReady) {
-    socketExit();
-    socketReady = false;
-  }
-}
-
-std::vector<uint8_t> download(const std::string& url) {
-  std::vector<uint8_t> bytes;
-  // Claim the overlay's single BSD session only for an actual cache miss.
-  // Cached covers require no network service, and a completed transfer gives
-  // the session back immediately instead of holding it until Ultrahand exits.
-  if (!running.load() || !openNetwork()) return bytes;
-  CURL* curl = curl_easy_init();
-  if (!curl) {
-    closeNetwork();
-    return bytes;
-  }
-
-  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-  curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 8000L);
-  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-  curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveBytes);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &bytes);
-  curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-  curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transferProgress);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-  curl_easy_setopt(curl, CURLOPT_CAINFO, "sdmc:/config/Switify/ounce-ca.pem");
-  const CURLcode result = curl_easy_perform(curl);
-  long status = 0;
-  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-  curl_easy_cleanup(curl);
-  closeNetwork();
-  if (result != CURLE_OK || status < 200 || status >= 300 ||
-      !supportedJpeg(bytes))
-    bytes.clear();
   return bytes;
 }
 
@@ -330,15 +218,17 @@ void worker(void*) {
     mutexUnlock(&stateMutex);
 
     std::vector<uint8_t> encoded = readFile(cachePath(job));
-    if (!supportedJpeg(encoded)) {
-      encoded = download(job);
-      if (!encoded.empty()) saveFile(job, encoded);
-    } else {
-      touchCache(job);
-    }
     int width = 0;
     int height = 0;
     uint8_t* decoded = decodeJpeg(encoded, targetSize, &width, &height);
+    if (decoded) touchCache(job);
+    if (!decoded && job.size()==64 && std::isxdigit(static_cast<unsigned char>(job.back()))) {
+      encoded = readFile("sdmc:/config/Switify/cover-" + job.substr(63) + ".bin");
+      if (encoded.size()>job.size() && !std::memcmp(encoded.data(),job.data(),job.size())) {
+        encoded.erase(encoded.begin(),encoded.begin()+job.size());
+        decoded = decodeJpeg(encoded,targetSize,&width,&height);
+      }
+    }
     // The compressed response/cache buffer is transient. Release its capacity
     // before publishing the RGBA image so only the drawable cover remains.
     std::vector<uint8_t>().swap(encoded);
@@ -377,7 +267,6 @@ bool initialize() {
   if (R_FAILED(result)) {
     running = false;
     if (created) threadClose(&workerThread);
-    closeNetwork();
     return false;
   }
   threadCreated = true;
@@ -400,14 +289,9 @@ void shutdown() {
   shownUrl.clear();
   pendingUrl.clear();
   wantedUrl.clear();
-  closeNetwork();
 }
 
 void request(const std::string& url, int targetSize) {
-  // Artwork is deliberately lazy.  The overlay must be able to launch the
-  // background process before claiming a BSD session and worker thread of its
-  // own; on systems with several resident sysmodules those resources can be
-  // the difference between a successful launch and KernelError_OutOfResource.
   if (url.empty()) return;
   if (!threadCreated && !initialize()) return;
   mutexLock(&stateMutex);

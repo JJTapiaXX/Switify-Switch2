@@ -24,18 +24,14 @@ namespace {
 #ifdef SWITIFY_LIGHTWEIGHT_OVERLAY
 constexpr const char* OverlayVersion = "v0.5.0-lite1";
 #else
-constexpr const char* OverlayVersion = "v0.6.0 S2-a2";
+constexpr const char* OverlayVersion = "v1.0.1";
 #endif
 
 constexpr const char* ArtworkUrlPath =
     "sdmc:/config/Switify/current-artwork-url";
 constexpr auto RefreshInterval = std::chrono::milliseconds(500);
 constexpr auto BrowseRefreshInterval = std::chrono::milliseconds(200);
-constexpr auto InputClaimInterval = std::chrono::milliseconds(200);
-constexpr unsigned AutomaticLaunchAttempts = 4;
-constexpr auto StartupReadinessTimeout = std::chrono::seconds(6);
-constexpr auto StartupRelaunchDelay = std::chrono::milliseconds(750);
-
+constexpr auto InputClaimInterval = std::chrono::milliseconds(1000);
 enum class ConnectionState {
   Dormant,
   Starting,
@@ -50,13 +46,8 @@ uint64_t capabilities = 0;
 uint64_t runningPid = 0;
 uint64_t connectedPid = 0;
 std::string serviceText = "Dormant";
-std::string feedbackText = "Starts automatically with Switify";
+std::string feedbackText = "Checking background service";
 std::string readyText = "Not started";
-bool automaticLaunchActive = false;
-unsigned automaticLaunchAttempt = 0;
-std::chrono::steady_clock::time_point nextAutomaticLaunch{};
-uint64_t automaticObservedPid = 0;
-std::chrono::steady_clock::time_point automaticObservedAt{};
 std::chrono::steady_clock::time_point nextInputClaim{};
 std::chrono::steady_clock::time_point nextServiceSupervision{};
 
@@ -104,18 +95,23 @@ std::string boundedText(const char* value, size_t capacity,
   return length == 0 ? fallback : std::string(value, length);
 }
 
-bool processIsRunning(uint64_t* pidOut = nullptr) {
+// Unknown is potentially live. Only a positive Stopped reply permits a start.
+enum class PluginState { Unavailable, Closing, Stopped, Live };
+PluginState queryProcess(uint64_t* pidOut = nullptr) {
   Service ro{}, hen{};
   HenPluginName name{"Switify"};
   HenPluginProcess process{};
   if (R_FAILED(kaihenGetRoSession(&ro)) ||
-      R_FAILED(kaihenOpenHomebrewSession(&ro,&hen))) return false;
-  Result rc=henGetPluginProcess(&hen,&name,&process);
+      R_FAILED(kaihenOpenHomebrewSession(&ro,&hen))) return PluginState::Unavailable;
+  Result rc = henGetPluginProcess(&hen, &name, &process);
   serviceClose(&hen);
-  if (R_FAILED(rc) || (process.state!=HenPluginState_Running &&
-                       process.state!=HenPluginState_Unknown)) return false;
-  if (pidOut) *pidOut=process.process_id ? process.process_id : UINT64_MAX;
-  return true;
+  if (R_FAILED(rc)) return PluginState::Unavailable;
+  if (process.state == HenPluginState_Stopped) return PluginState::Stopped;
+  if (process.state == HenPluginState_Closing) return PluginState::Closing;
+  if (process.state != HenPluginState_Running && process.state != HenPluginState_Unknown)
+    return PluginState::Unavailable;
+  if (pidOut) *pidOut = process.process_id ? process.process_id : UINT64_MAX;
+  return PluginState::Live;
 }
 
 void disconnectIpc() {
@@ -163,7 +159,16 @@ bool controlsAvailable() {
 
 void refreshServiceState(bool updateFeedback = true) {
   uint64_t pid = 0;
-  if (!processIsRunning(&pid)) {
+  const auto state = queryProcess(&pid);
+  if (state != PluginState::Live) {
+    if (state != PluginState::Stopped) {
+      disconnectIpc();
+      runningPid = 0;
+      connectionState = ConnectionState::Failed;
+      serviceText = state == PluginState::Closing ? "Stopping" : "Plugin status unavailable";
+      feedbackText = serviceText;
+      return;
+    }
     disconnectIpc();
     runningPid = 0;
     connectionState = ConnectionState::Dormant;
@@ -228,16 +233,16 @@ void refreshServiceState(bool updateFeedback = true) {
   else if (updateFeedback) feedbackText = "Background connection is healthy";
 }
 
+// One automatic attempt per overlay process, never per frame or focus event.
+bool initialStartPending = true;
 void launchService() {
+  initialStartPending = false;
   refreshServiceState(false);
-  if (runningPid != 0) {
-    feedbackText = "Background playback is already running";
-    return;
-  }
+  if (runningPid != 0 || connectionState != ConnectionState::Dormant) return;
 
   Result result = ult::module::start("Switify") ? 0 : MAKERESULT(421, 11);
   uint64_t pid = 0;
-  if (R_SUCCEEDED(result) && !processIsRunning(&pid)) result=MAKERESULT(421,13);
+  if (R_SUCCEEDED(result) && queryProcess(&pid) != PluginState::Live) result=MAKERESULT(421,13);
   if (R_FAILED(result) || pid == 0) {
     serviceText = "Launch failed";
     feedbackText = resultText(result);
@@ -251,114 +256,38 @@ void launchService() {
   readyText = "Waiting for readiness check";
 }
 
-void beginAutomaticStartup() {
-  automaticLaunchActive = true;
-  const auto now = std::chrono::steady_clock::now();
-  // A process discovered without a working readiness marker is an existing
-  // startup attempt, not proof that startup succeeded. The old state machine
-  // returned forever merely because a PID existed.
-  automaticLaunchAttempt = runningPid == 0 ? 0 : 1;
-  automaticObservedPid = runningPid;
-  automaticObservedAt = now;
-  nextAutomaticLaunch = now;
+void startOnce() {
+  if (initialStartPending) launchService();
 }
 
-bool terminateServiceForAutomaticRecovery() {
-  disconnectIpc();
-  Result result = ult::module::stop("Switify") ? 0 : MAKERESULT(421, 12);
-  if (R_FAILED(result)) {
-    feedbackText = "Automatic recovery stop failed: " + resultText(result);
-    return false;
-  }
-
-  runningPid = 0;
-  automaticObservedPid = 0;
-  connectionState = ConnectionState::Dormant;
-  serviceText = "Restarting";
-  readyText = "Restarting after readiness timeout";
-  return true;
-}
-
-void maintainAutomaticStartup() {
-  if (!automaticLaunchActive) return;
-  const auto now = std::chrono::steady_clock::now();
-  if (connectionState == ConnectionState::Connected) {
-    // Connected is the healthy state of a persistent supervisor, not the end
-    // of automatic startup. Reset its retry budget so an unexpected service
-    // exit during Home/Library/Search can be relaunched immediately.
-    automaticLaunchAttempt = 0;
-    automaticObservedPid = runningPid;
-    automaticObservedAt = now;
-    nextAutomaticLaunch = now;
-    return;
-  }
-  if (runningPid != 0) {
-    if (automaticObservedPid != runningPid) {
-      automaticObservedPid = runningPid;
-      automaticObservedAt = now;
-      if (automaticLaunchAttempt == 0) automaticLaunchAttempt = 1;
-      return;
-    }
-    if (automaticObservedAt.time_since_epoch().count() == 0)
-      automaticObservedAt = now;
-    if (now - automaticObservedAt < StartupReadinessTimeout) return;
-
-    const bool exhausted = automaticLaunchAttempt >= AutomaticLaunchAttempts;
-    if (!terminateServiceForAutomaticRecovery()) {
-      automaticLaunchActive = false;
-      serviceText = "Startup recovery failed";
-      return;
-    }
-    if (exhausted) {
-      automaticLaunchActive = false;
-      serviceText = "Startup failed";
-      feedbackText = "Readiness timed out after automatic retries";
-      return;
-    }
-    feedbackText = "Startup timed out; relaunching automatically";
-    nextAutomaticLaunch = now + StartupRelaunchDelay;
-    return;
-  }
-
-  if (now < nextAutomaticLaunch) return;
-  if (automaticLaunchAttempt >= AutomaticLaunchAttempts) {
-    automaticLaunchActive = false;
-    feedbackText = "Automatic startup failed; open Settings to retry";
-    return;
-  }
-
-  ++automaticLaunchAttempt;
-  launchService();
-  if (runningPid != 0) {
-    automaticObservedPid = runningPid;
-    automaticObservedAt = now;
-    return;
-  }
-
-  const std::string failure = feedbackText;
-  if (automaticLaunchAttempt >= AutomaticLaunchAttempts) {
-    automaticLaunchActive = false;
-    feedbackText = failure + "; automatic retries exhausted";
-    return;
-  }
-  const unsigned delaySeconds = 1U << (automaticLaunchAttempt - 1);
-  nextAutomaticLaunch = now + std::chrono::seconds(delaySeconds);
-  feedbackText = failure + "; retrying automatically";
-}
-
-void superviseAutomaticService(bool force = false) {
+void refreshIfDue(bool force = false) {
   const auto now = std::chrono::steady_clock::now();
   if (!force && now < nextServiceSupervision) return;
-  refreshServiceState(false);
-  maintainAutomaticStartup();
+  static std::chrono::steady_clock::time_point fullCheck{};
   nextServiceSupervision = now + RefreshInterval;
+  if (!force && now < fullCheck && connectionState == ConnectionState::Connected && switifyIpcIsActive()) {
+    SwitifyIpcStatus status{};
+    if (R_SUCCEEDED(switifyIpcGetStatus(&status)) && status.struct_size == sizeof(status) &&
+        status.abi_version == SWITIFY_IPC_STATUS_ABI_VERSION &&
+        status.service_state == currentStatus.service_state) {
+      currentStatus = status;
+      serviceText = engineStateText(status);
+      return;
+    }
+  }
+  refreshServiceState(false);
+  fullCheck = now + std::chrono::seconds(4);
 }
 
 void stopService() {
-  automaticLaunchActive = false;
-  automaticObservedPid = 0;
+  initialStartPending = false;
   disconnectIpc();
-  if (!processIsRunning()) {
+  const auto state = queryProcess();
+  if (state == PluginState::Closing || state == PluginState::Unavailable) {
+    feedbackText = state == PluginState::Closing ? "Already stopping" : "Plugin status unavailable";
+    return;
+  }
+  if (state == PluginState::Stopped) {
     runningPid = 0;
     connectionState = ConnectionState::Dormant;
     serviceText = "Dormant";
@@ -438,10 +367,7 @@ class PlayerElement final : public tsl::elm::Element {
     const std::string next = readTextFile(ArtworkUrlPath);
     if (next != artworkUrl) artworkUrl = next;
 
-    // Starting artwork networking here rather than in initServices() leaves
-    // the launch path free of the artwork BSD session and worker thread.  A
-    // repeated request is cheap and lets artwork start as soon as a previously
-    // booting service becomes healthy.
+    // Read cached artwork only. This build never downloads art in the overlay.
     if (connectionState == ConnectionState::Connected &&
         currentStatus.service_state == SwitifyServiceState_Ready &&
         !artworkUrl.empty()) {
@@ -538,7 +464,7 @@ class PlayerElement final : public tsl::elm::Element {
     int artWidth = 0;
     int artHeight = 0;
     switify::artwork::borrow(&pixels, &artWidth, &artHeight);
-    if (pixels && artWidth > 0 && artHeight > 0) {
+    if (!artworkUrl.empty() && pixels && artWidth > 0 && artHeight > 0) {
       const s32 decodedX = artX + (ArtSize - artWidth) / 2;
       const s32 decodedY = artY + (ArtSize - artHeight) / 2;
       renderer->drawBitmap(decodedX, decodedY, artWidth, artHeight, pixels);
@@ -791,19 +717,18 @@ class BrowseGui final : public tsl::Gui {
       : previousGeneration(previousGeneration) {}
 
   tsl::elm::Element* createUI() override {
-    claimExclusiveInput(true);
-    superviseAutomaticService(true);
+    claimExclusiveInput();
+    refreshIfDue();
     auto* frame = new tsl::elm::OverlayFrame("Switify", "Spotify browser");
     auto* list = new tsl::elm::List();
-    Result result = switifyIpcGetBrowseHeader(&header);
+    Result result = switifyIpcIsActive() ? switifyIpcGetBrowseHeader(&header) : MAKERESULT(421,13);
     if (R_FAILED(result) ||
         header.struct_size != sizeof(SwitifyIpcBrowseHeader) ||
         header.abi_version != SWITIFY_IPC_BROWSE_ABI_VERSION) {
       renderedUnavailable = true;
       list->addItem(new tsl::elm::CategoryHeader("Browser unavailable"));
       list->addItem(new tsl::elm::ListItem(
-          automaticLaunchActive ? "Service is restarting automatically"
-                                : "Could not read Spotify content",
+          "Could not read Spotify content",
           resultText(result)));
     } else if (header.generation == previousGeneration &&
                header.state != SwitifyBrowseState_Loading) {
@@ -840,8 +765,14 @@ class BrowseGui final : public tsl::Gui {
 
   void update() override {
     claimExclusiveInput();
-    superviseAutomaticService();
+    refreshIfDue();
     const auto now = std::chrono::steady_clock::now();
+    if (feedbackRow && now >= clearAt) {
+      feedbackRow->setValue(savedValue);
+      feedbackRow = nullptr;
+    }
+    if (pendingList && connectionState == ConnectionState::Connected)
+      populateItems(pendingList);
     if (now < nextRefresh) return;
     if (connectionState != ConnectionState::Connected) {
       if (!renderedUnavailable) {
@@ -871,7 +802,7 @@ class BrowseGui final : public tsl::Gui {
       // A network request must never trap the user inside Switify. Returning
       // false lets libtesla pop this GUI immediately without waiting for IPC.
       // Re-entering Home/Library/Search starts a fresh root request.
-      if (renderedState == SwitifyBrowseState_Loading) return false;
+      if (!switifyIpcIsActive() || renderedState == SwitifyBrowseState_Loading) return false;
 
       // The service can advance the browse generation while a large collection
       // is loading or being paged.  Never send Back with the GUI's cached
@@ -889,6 +820,7 @@ class BrowseGui final : public tsl::Gui {
       const uint64_t old = latest.generation;
       const Result result = switifyIpcBrowseBack(old);
       if (R_SUCCEEDED(result)) {
+        pendingList = nullptr;
         previousGeneration = old;
         nextRefresh = std::chrono::steady_clock::now();
       } else {
@@ -907,11 +839,22 @@ class BrowseGui final : public tsl::Gui {
       return;
     }
     const uint32_t count = std::min<uint32_t>(header.item_count, 128);
-    for (uint32_t index = 0; index < count; ++index) {
+    pendingList = list;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+    const auto first = nextRow;
+    for (uint32_t index = first; index < count && index < first + 5; ++index) {
+      if (index != first && std::chrono::steady_clock::now() >= deadline) return;
       SwitifyIpcBrowseItem item{};
       if (R_FAILED(switifyIpcGetBrowseItem(index, &item)) ||
-          item.generation != header.generation)
-        continue;
+          item.generation != header.generation) {
+        nextRefresh = {};
+        if (++failedReads >= 3) {
+          pendingList = nullptr;
+          list->addItem(new tsl::elm::ListItem("Could not load more", "B Back"));
+        }
+        return;
+      }
+      failedReads = 0;
       std::string name = browseText(item.name, sizeof(item.name));
       std::string value = browseText(item.subtitle, sizeof(item.subtitle));
       if (item.kind == SwitifyBrowseItemKind_Track) {
@@ -922,24 +865,41 @@ class BrowseGui final : public tsl::Gui {
         name = clipped(name, 36);
         value = clipped(value, 18);
       }
-      auto* row = actionItem(name.empty() ? "Untitled" : name, value,
-                             [this, index, kind = item.kind] {
-        const uint64_t old = header.generation;
-        const Result result =
-            kind == SwitifyBrowseItemKind_Track
-                ? switifyIpcBrowsePlay(old, index)
-                : switifyIpcBrowseOpen(old, index);
+      auto* row = new tsl::elm::ListItem(name.empty() ? "Untitled" : name, value);
+      row->setClickListener([this, row, value, index, kind = item.kind](u64 keys) {
+        if (!(keys & HidNpadButton_A)) return false;
+        if (feedbackRow) feedbackRow->setValue(savedValue);
+        feedbackRow = row;
+        savedValue = value;
+        const bool track = kind == SwitifyBrowseItemKind_Track;
+        const auto old = header.generation;
+        const Result result = !switifyIpcIsActive() ? MAKERESULT(421,13)
+            : track ? switifyIpcBrowsePlay(old, index) : switifyIpcBrowseOpen(old, index);
         if (R_FAILED(result)) {
           feedbackText = resultText(result);
-        } else if (kind != SwitifyBrowseItemKind_Track) {
-          previousGeneration = old;
-          nextRefresh = std::chrono::steady_clock::now();
+          row->setValue("Try again");
+          nextRefresh = {};
+        } else {
+          row->setValue(track ? "Requested" : "Opening...");
+          if (!track) {
+            previousGeneration = old;
+            nextRefresh = {};
+          }
         }
+        clearAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(650);
+        return true;
       });
       list->addItem(row);
+      nextRow = index + 1;
     }
+    if (nextRow == count) pendingList = nullptr;
   }
 
+  tsl::elm::List* pendingList = nullptr;
+  uint32_t nextRow = 0, failedReads = 0;
+  tsl::elm::ListItem* feedbackRow = nullptr;
+  std::string savedValue;
+  std::chrono::steady_clock::time_point clearAt{};
   uint64_t previousGeneration = 0;
   SwitifyIpcBrowseHeader header{};
   uint64_t renderedGeneration = 0;
@@ -1076,8 +1036,8 @@ class SearchGui final : public tsl::Gui {
     // Foreground applications can reclaim controller input after Tesla's
     // initial hand-off. Search must own HID for its entire lifetime so typing
     // never repeats A/D-pad input in the application underneath.
-    claimExclusiveInput(true);
-    superviseAutomaticService(true);
+    claimExclusiveInput();
+    refreshIfDue();
     auto* frame = new tsl::elm::OverlayFrame(
         "Search", "A type   X backspace   B cancel");
     frame->setContent(new SearchKeyboardElement());
@@ -1086,12 +1046,12 @@ class SearchGui final : public tsl::Gui {
 
   void update() override {
     claimExclusiveInput();
-    superviseAutomaticService();
+    refreshIfDue();
   }
 };
 
 void openBrowser(Result (*request)()) {
-  superviseAutomaticService(true);
+  refreshIfDue(true);
   if (connectionState != ConnectionState::Connected ||
       currentStatus.service_state != SwitifyServiceState_Ready ||
       !(capabilities & SwitifyIpcCapability_Browsing)) {
@@ -1109,8 +1069,8 @@ void openBrowser(Result (*request)()) {
 class ServiceGui final : public tsl::Gui {
  public:
   tsl::elm::Element* createUI() override {
-    claimExclusiveInput(true);
-    superviseAutomaticService(true);
+    claimExclusiveInput();
+    refreshIfDue();
     auto* frame = new tsl::elm::OverlayFrame("Switify", "Service & settings");
     auto* list = new tsl::elm::List();
     list->addItem(new tsl::elm::CategoryHeader("Background playback"));
@@ -1118,9 +1078,8 @@ class ServiceGui final : public tsl::Gui {
     feedbackItem = new tsl::elm::ListItem("Details", clipped(feedbackText, 26));
     list->addItem(serviceItem);
     list->addItem(feedbackItem);
-    retryItem = actionItem("Retry automatic startup", "A", [this] {
-      beginAutomaticStartup();
-      maintainAutomaticStartup();
+    retryItem = actionItem("Start playback service", "A", [this] {
+      launchService();
       sync();
     });
     stopItem = actionItem("Stop background playback", "A", [this] {
@@ -1169,7 +1128,7 @@ class ServiceGui final : public tsl::Gui {
 
   void update() override {
     claimExclusiveInput();
-    superviseAutomaticService();
+    refreshIfDue();
     const auto now = std::chrono::steady_clock::now();
     if (now < nextRefresh) return;
     sync();
@@ -1203,8 +1162,8 @@ class ServiceGui final : public tsl::Gui {
 class NowPlayingGui final : public tsl::Gui {
  public:
   tsl::elm::Element* createUI() override {
-    claimExclusiveInput(true);
-    superviseAutomaticService(true);
+    claimExclusiveInput();
+    refreshIfDue();
     auto* frame = new tsl::elm::OverlayFrame("Switify", "Now Playing");
     auto* list = new tsl::elm::List();
     player = new PlayerElement();
@@ -1224,7 +1183,7 @@ class NowPlayingGui final : public tsl::Gui {
 
   void update() override {
     claimExclusiveInput();
-    superviseAutomaticService();
+    refreshIfDue();
     const auto now = std::chrono::steady_clock::now();
     if (now < nextRefresh) return;
     if (player) player->sync();
@@ -1239,8 +1198,8 @@ class NowPlayingGui final : public tsl::Gui {
 class MainGui final : public tsl::Gui {
  public:
   tsl::elm::Element* createUI() override {
-    claimExclusiveInput(true);
-    superviseAutomaticService(true);
+    claimExclusiveInput();
+    refreshIfDue();
     auto* frame = new tsl::elm::OverlayFrame("Switify", OverlayVersion);
     auto* list = new tsl::elm::List();
     player = new PlayerElement();
@@ -1254,7 +1213,6 @@ class MainGui final : public tsl::Gui {
           currentStatus.service_state == SwitifyServiceState_Ready &&
           (capabilities & SwitifyIpcCapability_Search)) {
         // Consume the A press that opens Search before changing screens.
-        claimExclusiveInput(true);
         tsl::changeTo<SearchGui>();
       } else {
         feedbackText = "Spotify is still starting";
@@ -1278,7 +1236,8 @@ class MainGui final : public tsl::Gui {
 
   void update() override {
     claimExclusiveInput();
-    superviseAutomaticService();
+    startOnce();
+    refreshIfDue();
     const auto now = std::chrono::steady_clock::now();
     if (now < nextRefresh) return;
     if (player) player->sync();
@@ -1296,11 +1255,6 @@ class SwitifyOverlay final : public tsl::Overlay {
  public:
   void initServices() override {
     refreshServiceState(false);
-    if (connectionState != ConnectionState::Connected &&
-        connectionState != ConnectionState::Incompatible) {
-      beginAutomaticStartup();
-      maintainAutomaticStartup();
-    }
   }
 
   void exitServices() override {
@@ -1310,7 +1264,7 @@ class SwitifyOverlay final : public tsl::Overlay {
 
   void onHide() override {
     // The playback engine is a separate kaiHEN plugin and continues
-    // normally. Release every overlay-owned worker, BSD session, and IPC
+    // normally. Release every overlay-owned worker and IPC
     // handle before Ultrahand returns to the game or HOME menu.
     switify::artwork::shutdown();
     disconnectIpc();
@@ -1318,11 +1272,6 @@ class SwitifyOverlay final : public tsl::Overlay {
 
   void onShow() override {
     refreshServiceState(false);
-    if (connectionState != ConnectionState::Connected &&
-        connectionState != ConnectionState::Incompatible) {
-      beginAutomaticStartup();
-      maintainAutomaticStartup();
-    }
   }
 
   std::unique_ptr<tsl::Gui> loadInitialGui() override {

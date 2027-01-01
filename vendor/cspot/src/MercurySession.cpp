@@ -71,6 +71,7 @@ void MercurySession::runTask() {
 
 void MercurySession::reconnect() {
   isReconnecting = true;
+  int retryMs = 1000;
 
   while (isRunning) {
     try {
@@ -93,11 +94,11 @@ void MercurySession::reconnect() {
       this->executeEstabilishedCallback = true;
       return;
     } catch (const std::exception& error) {
-      CSPOT_LOG(error, "Cannot reconnect: %s; retrying in 1s", error.what());
-      // Keep shutdown latency bounded instead of sleeping for five seconds or
-      // recursing once per failed reconnect.
-      for (int elapsed = 0; elapsed < 1000 && isRunning; elapsed += 100)
+      CSPOT_LOG(error, "Cannot reconnect: %s; retrying in %d ms", error.what(), retryMs);
+      for (int elapsed = 0; elapsed < retryMs && isRunning; elapsed += 100)
         BELL_SLEEP_MS(100);
+      // Each new disconnect starts at one second. Stop remains interruptible.
+      retryMs = retryMs < 15000 ? retryMs * 2 : 30000;
     }
   }
   isReconnecting = false;
