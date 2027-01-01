@@ -8,9 +8,11 @@ Browse Spotify in a full-screen app or control background playback from Ultrahan
 
 ## Downloads
 
+[**Download both apps in one ZIP**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-Bundle-v1.0.1.zip) · Extract to the SD card root after installing the overlay requirements below. The bundle includes the v1.0.1 overlay, its background plugin and the unchanged v1.0.0 NRO. Separate downloads are also available.
+
 | Choose your setup | Download | Setup |
 |---|---|---|
-| Full-screen app | [**Switify NRO v1.0.0**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.0/Switify-Switch2-NRO-v1.0.0.zip) | [Install the standalone app](#install-the-standalone-app) |
+| Full-screen app | [**Switify NRO v1.0.0**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-NRO-v1.0.0.zip) | [Install the standalone app](#install-the-standalone-app) |
 | Background playback during games | [**Switify Overlay v1.0.1**](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-Overlay-v1.0.1.zip) | [Install the overlay](#install-the-overlay) |
 
 **Overlay v1.0.1** updates the background service and overlay together. Replace both files and restart the console. The full-screen NRO remains at v1.0.0 and needs no update.
