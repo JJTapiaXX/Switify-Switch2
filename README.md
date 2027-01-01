@@ -4,6 +4,17 @@
 
 <h1 align="center">Switify for Nintendo Switch 2 · v1.0.1</h1>
 
+<table>
+  <tr>
+    <th width="50%">Ultrahand overlay in-game</th>
+    <th width="50%">Full-screen NRO</th>
+  </tr>
+  <tr>
+    <td><a href="images/switch2/ultrahand-overlay.png"><img src="images/switch2/ultrahand-overlay.png" width="440" alt="Switify playback controls and album art beside a running game"></a></td>
+    <td><a href="images/switch2/nro-now-playing.png"><img src="images/switch2/nro-now-playing.png" width="440" alt="Switify Now Playing with album art, synced lyrics and playback controls"></a></td>
+  </tr>
+</table>
+
 Browse Spotify in a full-screen app or control background playback from Ultrahand while you play. This unofficial Switch 2 port is based on [DomazinUS/Switify](https://github.com/DomazinUS/Switify). For the original Switch, use the [upstream releases](https://github.com/DomazinUS/Switify/releases).
 
 ## Downloads
