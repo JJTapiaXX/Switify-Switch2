@@ -1,14 +1,14 @@
-# Switify for Switch 2 · Standalone NRO v1.0.0
+# Switify for Switch 2 · Standalone NRO v1.0.1
 
-[Download the NRO ZIP](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-NRO-v1.0.0.zip) · [Both Switch 2 packages](../README.md#downloads)
+[Download the NRO ZIP](https://github.com/JJTapiaXX/Switify-Switch2/releases/download/v1.0.1/Switify-Switch2-NRO-v1.0.1.zip) · [Both Switch 2 packages](../README.md#downloads)
 
-ZIP SHA-256 `168a8ea20c18aca3ae4e85b7f023f0c3d2b5af7b633e310cc568c0639b4504ef`
+ZIP SHA-256 `c3c01953788b520d3501dcdfb6ef652dc1c7f7214f06f61ace180958b4edbe98`
 
 ## Install and sign in
 
 1. Start with a working Switch 2 homebrew launcher capable of running NRO files. Use Spotify Premium, set the console clock correctly and connect the console and phone to the same trusted Wi-Fi.
 2. If you use the Switify overlay, select **Settings → Stop background playback** first. The two clients share a saved login. Run one at a time. Back up your existing Switify files privately and power down before removing the SD card.
-3. Extract **Switify-Switch2-NRO-v1.0.0.zip** to the SD root. Check for **switch/Switify/Switify.nro**. This adds one app. It includes no launcher, overlay or plugin.
+3. Extract **Switify-Switch2-NRO-v1.0.1.zip** to the SD root. Check for **switch/Switify/Switify.nro**. This adds one app. It includes no launcher, overlay or plugin.
 4. Launch **Switify S2** from the homebrew menu. Prefer full application mode if available. If your existing session loads, skip pairing. Otherwise play something in Spotify on the phone, open the device picker and select **Switify S2**.
 5. Wait for the account to load. Try a track from Home. Exit the NRO before starting the background plugin again. Use the overlay package for playback during games.
 

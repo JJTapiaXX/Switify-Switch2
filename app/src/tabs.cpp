@@ -368,7 +368,7 @@ class LyricsView final : public brls::Box {
                       ? "Choose a song in Now Playing first"
                       : snapshot.name +
                             (snapshot.artist.empty() ? ""
-                                                     : " Â· " + snapshot.artist)));
+                                                     : " \u00b7 " + snapshot.artist)));
     auto* back = swui::makeActionButton(
         "Back", [](brls::View*) { return brls::Application::popActivity(); });
     back->setWidth(130);
@@ -382,7 +382,7 @@ class LyricsView final : public brls::Box {
     livePanel->setVisibility(brls::Visibility::GONE);
     liveCaption = swui::makeLabel("LINE-SYNCED", 13, swui::accent(), true);
     liveCurrent =
-        swui::makeLabel("Waiting for the next lineâ€¦", 24,
+        swui::makeLabel("Waiting for the next line\u2026", 24,
                         swui::textPrimary(), true);
     liveCurrent->setMarginTop(6);
     liveNext = swui::makeLabel("", 16, swui::textSecondary(), true);
@@ -399,7 +399,7 @@ class LyricsView final : public brls::Box {
     content->setAxis(brls::Axis::COLUMN);
     content->setPadding(4, swui::kPagePadding, 44, swui::kPagePadding);
     content->addView(swui::makeStatePanel(
-        "Loading lyrics", "Requesting lyrics from Spotifyâ€¦"));
+        "Loading lyrics", "Requesting lyrics from Spotify\u2026"));
     scroll->setContentView(content);
     addView(scroll);
 
@@ -444,7 +444,7 @@ class LyricsView final : public brls::Box {
               liveCaption->setText(
                   lyrics.provider.empty()
                       ? "LINE-SYNCED LYRICS"
-                      : "LINE-SYNCED Â· " + lyrics.provider);
+                      : "LINE-SYNCED \u00b7 " + lyrics.provider);
               updateSyncedLyrics(true);
             }
           });
@@ -485,7 +485,7 @@ class LyricsView final : public brls::Box {
                             ? lyrics.lines[active + 1].words
                             : "End of lyrics");
     } else {
-      liveCurrent->setText("Waiting for the first lineâ€¦");
+      liveCurrent->setText("Waiting for the first line\u2026");
       liveNext->setText(lyrics.lines.front().words);
     }
   }
@@ -572,7 +572,7 @@ class TheaterView : public brls::Box {
     lyricsPanel->setBackgroundColor(nvgRGBA(8, 12, 15, 215));
     lyricsCaption =
         swui::makeLabel("LINE-SYNCED LYRICS", 13, swui::accent(), true);
-    lyricsCurrent = swui::makeLabel("Loading lyricsâ€¦", 23,
+    lyricsCurrent = swui::makeLabel("Loading lyrics\u2026", 23,
                                     swui::textPrimary(), true);
     lyricsCurrent->setMarginTop(5);
     lyricsNext = swui::makeLabel("", 16, swui::textSecondary(), true);
@@ -782,7 +782,7 @@ class TheaterView : public brls::Box {
       theaterLyrics = {};
       theaterActiveLine = static_cast<size_t>(-1);
       lyricsCaption->setText("LINE-SYNCED LYRICS");
-      lyricsCurrent->setText("Loading lyricsâ€¦");
+      lyricsCurrent->setText("Loading lyrics\u2026");
       lyricsNext->setText("");
       auto token = alive;
       SpotifyEngine::instance().fetchLyrics(
@@ -808,7 +808,7 @@ class TheaterView : public brls::Box {
               lyricsCaption->setText(
                   theaterLyrics.provider.empty()
                       ? "LINE-SYNCED LYRICS"
-                      : "LINE-SYNCED Â· " + theaterLyrics.provider);
+                      : "LINE-SYNCED \u00b7 " + theaterLyrics.provider);
               updateTheaterLyricLine(
                   SpotifyEngine::instance().nowPlaying().positionMs, true);
             });
@@ -828,7 +828,7 @@ class TheaterView : public brls::Box {
                               ? theaterLyrics.lines[active + 1].words
                               : "End of lyrics");
     } else {
-      lyricsCurrent->setText("Waiting for the first lineâ€¦");
+      lyricsCurrent->setText("Waiting for the first line\u2026");
       lyricsNext->setText(theaterLyrics.lines.front().words);
     }
   }
@@ -1596,7 +1596,7 @@ NowPlayingTab::NowPlayingTab()
   shuffle->setMarginRight(8);
   brls::Label* previousLabel = nullptr;
   auto* previous = swui::makeActionButton(
-      "|â—€",
+      "|\u25c0",
       [](brls::View*) {
         SpotifyEngine::instance().previous();
         return true;
@@ -1605,7 +1605,7 @@ NowPlayingTab::NowPlayingTab()
   previousLabel->setFontSize(24);
   previous->setMarginRight(8);
   playPauseButton = swui::makeActionButton(
-      "â–¶",
+      "\u25b6",
       [](brls::View*) {
         SpotifyEngine::instance().playPause();
         return true;
@@ -1615,7 +1615,7 @@ NowPlayingTab::NowPlayingTab()
   playPauseButton->setMarginRight(8);
   brls::Label* nextLabel = nullptr;
   auto* next = swui::makeActionButton(
-      "â–¶|",
+      "\u25b6|",
       [](brls::View*) {
         SpotifyEngine::instance().next();
         return true;
@@ -1645,7 +1645,7 @@ NowPlayingTab::NowPlayingTab()
   modes->setAxis(brls::Axis::ROW);
   modes->setMarginTop(12);
   auto* save = swui::makeActionButton(
-      "â™¡",
+      "\u2661",
       [this](brls::View*) {
         const auto snapshot = SpotifyEngine::instance().nowPlaying();
         if (snapshot.uri.empty()) {
@@ -1658,8 +1658,8 @@ NowPlayingTab::NowPlayingTab()
           return true;
         }
         const bool target = !snapshot.saved;
-        brls::Application::notify(target ? "Saving to Your Libraryâ€¦"
-                                         : "Removing from Your Libraryâ€¦");
+        brls::Application::notify(target ? "Saving to Your Library\u2026"
+                                         : "Removing from Your Library\u2026");
         auto token = alive;
         SpotifyEngine::instance().setTrackSaved(
             snapshot.uri, target,
@@ -1945,10 +1945,10 @@ void NowPlayingTab::refresh() {
       swui::loadRemoteImage(artwork, snapshot.imageUrl, 640);
     }
   }
-  playPauseLabel->setText(snapshot.paused ? "â–¶" : "II");
+  playPauseLabel->setText(snapshot.paused ? "\u25b6" : "II");
   shuffleIcon->setActive(snapshot.shuffle);
   repeatIcon->setMode(snapshot.repeatMode);
-  saveLabel->setText(snapshot.saved ? "â™¥" : "â™¡");
+  saveLabel->setText(snapshot.saved ? "\u2665" : "\u2661");
   saveLabel->setTextColor(snapshot.saved
                               ? swui::accent()
                               : (snapshot.savedKnown ? swui::textPrimary()
@@ -2100,7 +2100,7 @@ SettingsTab::SettingsTab()
 
   auto* quality = new brls::SelectorCell();
   quality->init(
-      "Streaming quality", {"Normal Â· 160 kbps", "High Â· 320 kbps"},
+      "Streaming quality", {"Normal \u00b7 160 kbps", "High \u00b7 320 kbps"},
       settings.highQuality ? 1 : 0,
       [](int selected) {
         const bool high = selected == 1;
@@ -2126,17 +2126,17 @@ SettingsTab::SettingsTab()
   content->addView(equalizerEnabled);
 
   bass = new brls::SliderCell();
-  bass->init("Bass Â· 120 Hz", (settings.bassDb + 12.0f) / 24.0f,
+  bass->init("Bass \u00b7 120 Hz", (settings.bassDb + 12.0f) / 24.0f,
              [this](float) { commitEqualizer(); });
   bass->setDetailText(equalizerDbText(settings.bassDb));
   content->addView(bass);
   mid = new brls::SliderCell();
-  mid->init("Mid Â· 1 kHz", (settings.midDb + 12.0f) / 24.0f,
+  mid->init("Mid \u00b7 1 kHz", (settings.midDb + 12.0f) / 24.0f,
             [this](float) { commitEqualizer(); });
   mid->setDetailText(equalizerDbText(settings.midDb));
   content->addView(mid);
   treble = new brls::SliderCell();
-  treble->init("Treble Â· 8 kHz", (settings.trebleDb + 12.0f) / 24.0f,
+  treble->init("Treble \u00b7 8 kHz", (settings.trebleDb + 12.0f) / 24.0f,
                [this](float) { commitEqualizer(); });
   treble->setDetailText(equalizerDbText(settings.trebleDb));
   content->addView(treble);
@@ -2161,7 +2161,7 @@ SettingsTab::SettingsTab()
   auto* playerBackground = new brls::SelectorCell();
   playerBackground->init(
       "Full player background",
-      {"Black", "RGB gradient Â· animated", "RGB solid Â· animated"},
+      {"Black", "RGB gradient \u00b7 animated", "RGB solid \u00b7 animated"},
       static_cast<int>(settings.playerBackgroundMode),
       [](int selected) {
         swsettings::setPlayerBackgroundMode(
@@ -2236,116 +2236,116 @@ SettingsTab::SettingsTab()
               "Enable Spotify remote control for the background service in "
               "Playback controls. This release also fixes service startup and "
               "a crash when loading tracks with long streaming URLs."},
-             {"Standalone 0.7.1 Â· safe Sphaira-forwarder exit",
+             {"Standalone 0.7.1 \u00b7 safe Sphaira-forwarder exit",
               "Completes Spotify, network, artwork, and Borealis teardown "
               "before exiting. When Sphaira itself runs from an application "
               "forwarder, Switify now exits safely to HOME instead of "
               "returning through Sphaira HBL's failing late applet-exit path. "
               "HBMenu, applet-mode Sphaira, and direct forwarders retain "
               "their normal exit behavior."},
-             {"Standalone 0.7.0 Â· lyrics, podcasts, and full player",
+             {"Standalone 0.7.0 \u00b7 lyrics, podcasts, and full player",
               "Added full lyrics with Musixmatch line synchronization, live "
               "current/upcoming lines, and active-line highlighting. Added "
               "full-player synced lyrics plus Black, RGB Gradient, and RGB "
               "Solid backgrounds. Added followed podcasts with playable "
               "episodes and restored complete cached Liked Songs and "
               "playlists with lazy 100-row rendering."},
-             {"Overlay 0.5.0 Â· stability and compatibility",
+             {"Overlay 0.5.0 \u00b7 stability and compatibility",
               "Restored Nintendo 64 Nintendo Switch Online compatibility; "
               "added remote collection paging, followed podcasts, resilient "
               "automatic startup, local B escape, foreground input "
               "isolation, explicit/coalesced controls, and safe artwork, "
               "network, and IPC teardown when Ultrahand closes."},
-             {"Standalone 0.6.3 Â· playback modes",
+             {"Standalone 0.6.3 \u00b7 playback modes",
               "Made Shuffle reorder the queue that is already playing. Moved "
               "Repeat All and Repeat One into the native queue/player path so "
               "all repeats are immediate, deterministic, and race-free."},
-             {"Standalone 0.6.2 Â· audio and efficiency",
+             {"Standalone 0.6.2 \u00b7 audio and efficiency",
               "Added persistent shared volume, Normal 160 kbps and High 320 "
               "kbps quality selection, a higher-quality fixed-ratio audio "
               "converter, stronger playback buffering, and underrun/CDN "
               "diagnostics."},
-             {"Standalone 0.6.1 Â· search and information pages",
+             {"Standalone 0.6.1 \u00b7 search and information pages",
               "Restored the authenticated Pathfinder search used by the "
               "Spotify web player. Search no longer depends on the heavily "
               "rate-limited public Web API. Replaced overflowing About and "
               "Changelog dialogs with controller-friendly scrolling pages."},
-             {"Standalone 0.6.0 Â· release interface",
+             {"Standalone 0.6.0 \u00b7 release interface",
               "Added Home content filters; Search filters for songs, artists, "
               "albums, playlists, and podcasts; podcast browsing; improved "
               "library-save state; the dark Switify icon; creator credit; and "
               "public release documentation."},
-             {"Standalone 0.5.3 Â· large libraries",
+             {"Standalone 0.5.3 \u00b7 large libraries",
               "Paged Liked Songs and long Now Playing sessions, restored "
               "responsive controller navigation and retained loaded content "
               "between tabs."},
-             {"Standalone 0.5.0â€“0.5.2 Â· player controls",
+             {"Standalone 0.5.0\u20130.5.2 \u00b7 player controls",
               "Added drawn shuffle/previous/play-pause/next/repeat controls, "
               "Off/All/One repeat modes, live liked-state UI, optional "
               "Y/L/R/ZL/ZR shortcuts, and a three-band equalizer."},
-             {"Standalone 0.4.9 Â· paused restoration",
+             {"Standalone 0.4.9 \u00b7 paused restoration",
               "Restored the last track, playlist, and position as paused "
               "metadata. Switify no longer starts playing merely because the "
               "app was opened."},
-             {"Standalone 0.4.x Â· persistence and theater mode",
+             {"Standalone 0.4.x \u00b7 persistence and theater mode",
               "Added persistent artwork caching, an inline playlist below "
               "Now Playing, theater mode on Plus, screen-off playback on "
               "Minus, and reliable B-button navigation."},
-             {"Standalone 0.3.x Â· complete browsing",
+             {"Standalone 0.3.x \u00b7 complete browsing",
               "Expanded Home, Search, Your Library, albums, playlists, queue, "
               "resume contexts, pagination, and local playback-session "
               "tracking."},
-             {"Standalone 0.2.2 Â· focus and connection recovery",
+             {"Standalone 0.2.2 \u00b7 focus and connection recovery",
               "Fixed Borealis stale-focus crashes, added safe retry focus, "
               "bounded Spotify AP failover, and restored missing system UI "
               "assets."},
-             {"Standalone 0.2.1 Â· cspot concurrency",
+             {"Standalone 0.2.1 \u00b7 cspot concurrency",
               "Serialized connection replacement and packet writes, protected "
               "Mercury callbacks, and prevented reconnect-time null-pointer "
               "crashes."},
-             {"Standalone 0.2.0 Â· professional shell",
+             {"Standalone 0.2.0 \u00b7 professional shell",
               "Introduced the five-section Borealis interface, mini-player, "
               "personalized Home, private library access, artwork workers, "
               "loading/error states, and diagnostics."},
-             {"Standalone 0.1.0 Â· native playback proof",
+             {"Standalone 0.1.0 \u00b7 native playback proof",
               "Established phone-assisted Spotify authentication, cached "
               "credentials, native CDN streaming/decryption/Vorbis decoding, "
               "audout playback, transport controls, search, and clean exit."},
-             {"Overlay 0.4.3 Â· playback modes",
+             {"Overlay 0.4.3 \u00b7 playback modes",
               "Shares the corrected live Shuffle queue and native Repeat All "
               "and Repeat One implementation with the standalone player."},
-             {"Overlay 0.4.2 Â· audio and lightweight profile",
+             {"Overlay 0.4.2 \u00b7 audio and lightweight profile",
               "Added shared persistent volume and quality selection, 25-item "
               "pages, smaller browse/catalog caches, lighter artwork memory, "
               "stronger PCM/CDN buffering, and playback diagnostics."},
-             {"Overlay 0.4.1 Â· catalog correction",
+             {"Overlay 0.4.1 \u00b7 catalog correction",
               "Shares the corrected catalog search and updated release "
               "metadata while retaining the stable playback and volume "
               "interface."},
-             {"Overlay 0.4.0 Â· public baseline",
+             {"Overlay 0.4.0 \u00b7 public baseline",
               "Combined the full release browse model with the hardware-tested "
               "0.3.9 resource and playback profile."},
-             {"Overlay 0.3.9 Â· visible audio controls",
+             {"Overlay 0.3.9 \u00b7 visible audio controls",
               "Added the numeric volume slider and Off/All/One repeat modes."},
-             {"Overlay 0.3.8 Â· network profile",
+             {"Overlay 0.3.8 \u00b7 network profile",
               "Reduced the background service to two TCP-only BSD sessions "
               "and removed unused UDP reservations."},
-             {"Overlay 0.3.7 Â· applet-pool audio",
+             {"Overlay 0.3.7 \u00b7 applet-pool audio",
               "Moved the service to the Applet memory pool and made audout "
               "acquisition lazy until the first PCM frame."},
-             {"Overlay 0.3.6 Â· recovery baseline",
+             {"Overlay 0.3.6 \u00b7 recovery baseline",
               "Restored the proven 4 MiB heap, playback buffers, caches, and "
               "local B escape from loading views after the withdrawn 0.3.5 "
               "resource experiment."},
-             {"Overlay 0.3.5 Â· withdrawn",
+             {"Overlay 0.3.5 \u00b7 withdrawn",
               "Withdrawn after hardware tests found silent playback, infinite "
               "collection loading, and a trapped Ultrahand navigation state."},
-             {"Overlay 0.3.0â€“0.3.4 Â· background playback",
+             {"Overlay 0.3.0\u20130.3.4 \u00b7 background playback",
               "Established the independent Ultrahand UI, versioned CMIF IPC, "
               "dormant Atmosphere service, native playback over games, "
               "artwork, Spotify browsing, queue controls, and large-library "
               "pages."},
-             {"Phase 2 probes 0.1.xâ€“0.2.x",
+             {"Phase 2 probes 0.1.x\u20130.2.x",
               "Validated service discovery, launch behavior, IPC health, "
               "Atmosphere packaging, and the first background audio path "
               "before the production overlay was introduced."}});

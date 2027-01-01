@@ -23,7 +23,7 @@ $sd="$stage/sd"
 $dest="$sd/switch/Switify"
 New-Item -ItemType Directory -Path $dest,$romfs -Force | Out-Null
 Get-ChildItem "$root/app/resources" | Where-Object Name -ne 'font' | Copy-Item -Destination $romfs -Recurse
-& "$Sdk/tools/bin/nacptool.exe" --create "Switify S2" "HiroshiYamauchi" "0.8.0-S2a5" "$stage/Switify.nacp"
+& "$Sdk/tools/bin/nacptool.exe" --create "Switify S2" "HiroshiYamauchi" "1.0.1" "$stage/Switify.nacp"
 & "$Sdk/tools/bin/elf2nro.exe" "$BuildDir/Switify" "$dest/Switify.nro" "--icon=$root/app/resources/icon/icon.jpg" "--nacp=$stage/Switify.nacp" "--romfsdir=$romfs"
-[IO.Compression.ZipFile]::CreateFromDirectory($sd,"$stage/Switify-S2-NRO-0.8.0-alpha5.zip")
+[IO.Compression.ZipFile]::CreateFromDirectory($sd,"$stage/Switify-Switch2-NRO-v1.0.1.zip")
 Get-FileHash "$stage/*.zip"
